@@ -1,5 +1,6 @@
 import * as C from './core.js';
 import { load, save, erase, validate, fresh } from './storage.js';
+import { EXTRA_EXERCISES } from './presets.js';
 import * as Sync from './sync.js';
 import * as F from './features.js';
 import * as Swipe from './swipe.js';
@@ -83,6 +84,7 @@ const niceDate = d => new Date(d.replace(' ', 'T')).toLocaleDateString('en-US', 
 const num = n => Math.round(n * 100) / 100;
 
 const allNames = () => [...new Set([
+  ...EXTRA_EXERCISES,
   ...S.custom,
   ...S.routines.flatMap(r => r.exercises.map(e => e.name)),
   ...S.workouts.flatMap(w => w.exercises.map(e => e.name)),
@@ -100,6 +102,8 @@ function toast(text) {
 }
 const isActivity = name => C.isActivity(name, typeOf(name));
 // The boxes shown for an activity: [stored field, label].
+const isHold = name => C.isHold(name, typeOf(name));
+const columns = name => (isHold(name) ? ['sec'] : C.TYPES[typeOf(name)]);
 const activityFields = name => [
   ['seconds', 'Duration (min)'],
   ...(typeOf(name) === 'cardio' ? [['distance', 'Distance (mi)']] : []),
@@ -108,7 +112,11 @@ const activityFields = name => [
 const targetText = e => [e.duration && `${e.duration} min`, e.speed && `${e.speed} mph`, e.incline && `${e.incline}% incline`].filter(Boolean).join(', ');
 // Planned time, speed and incline are filled in ready to check off.
 function plannedSets(e) {
-  if (!isActivity(e.name)) return newSets(Math.max(1, +e.sets || 1));
+  if (!isActivity(e.name)) {
+    const sets = newSets(Math.max(1, +e.sets || 1));
+    if (isHold(e.name) && e.duration) sets.forEach(s => { s.seconds = String(e.duration); });
+    return sets;
+  }
   const set = { done: false };
   if (e.duration) set.seconds = String(e.duration);
   if (C.isTreadmill(e.name, typeOf(e.name))) for (const f of ['speed', 'incline']) if (e[f]) set[f] = String(e[f]);
@@ -288,7 +296,7 @@ function exerciseBlock(i) {
     { act: 'swipe-exercise', data: `data-i="${i}"`, label: `Delete ${esc(ex.name)}` });
   return `<section class="exercise">${heading}
     ${suggestion(i, type, prev)}
-    <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${C.TYPES[type].map(t => `<span>${t}</span>`).join('')}<span></span></div>
+    <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${columns(ex.name).map(t => `<span>${t}</span>`).join('')}<span></span></div>
     ${rows}
     <div class="row">${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}${F.platesApply(ex.name) ? btn('plates', 'Plates', 'text', `data-i="${i}"`) : ''}</div>
   </section>`;
@@ -318,7 +326,7 @@ function targetBoxes(e, i) {
     return `<div class="three">${box('duration', 'Duration (min)')}${treadmill ? box('speed', 'Speed (mph)') + box('incline', 'Incline (%)') : ''}</div>`;
   }
   const timed = typeOf(e.name) === 'timed';
-  return `<div class="three">${box('sets', 'Sets', 'numeric')}${timed ? box('duration', 'Duration (min)') : box('reps', 'Reps', 'text')}${box('rest', 'Rest (sec)', 'numeric')}</div>`;
+  return `<div class="three">${box('sets', 'Sets', 'numeric')}${timed ? box('duration', 'Seconds each') : box('reps', 'Reps', 'text')}${box('rest', 'Rest (sec)', 'numeric')}</div>`;
 }
 
 function editorSheet() {
@@ -372,6 +380,7 @@ function charts() {
   if (type === 'weight') return draw(oneRM, 'Estimated 1RM (lb)') + draw(s => s.weight, 'Top weight (lb)') + draw(s => s.weight * s.reps, 'Best set volume (lb)');
   if (type === 'bodyweight') return draw(s => s.reps, 'Most reps');
   if (type === 'assisted') return draw(s => s.weight, 'Assistance (lb, lower is better)');
+  if (isHold(name)) return draw(s => s.seconds, 'Longest hold (sec)');
   return (type === 'cardio' ? draw(s => s.distance, 'Distance (mi)') : '') + draw(s => s.seconds / 60, 'Time (min)');
 }
 
@@ -442,7 +451,7 @@ function previewSheet() {
   const last = C.routineStats(S.workouts, r.name).last;
   return `<header>${btn('close', '✕', 'text', 'aria-label="Close"')}<b>${esc(r.name)}</b>${btn('edit', 'Edit', 'text', `data-id="${esc(r.id)}"`)}</header>
     ${last ? `<p>Last Performed: ${niceDate(last)}</p>` : ''}
-    ${r.exercises.map(e => `<div class="row plan"><b class="wrap">${isActivity(e.name) ? `${esc(e.name)}<small>${esc(targetText(e))}</small>` : `${esc(e.sets)} × ${esc(e.name)}`}</b>${btn('exercise', '?', 'text', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
+    ${r.exercises.map(e => `<div class="row plan"><b class="wrap">${isActivity(e.name) ? `${esc(e.name)}<small>${esc(targetText(e))}</small>` : `${esc(e.sets)} × ${esc(e.name)}${isHold(e.name) && e.duration ? `<small>${esc(e.duration)} sec each</small>` : ''}`}</b>${btn('exercise', '?', 'text', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
     ${btn('start', 'Start Workout', 'wide primary', `data-id="${esc(r.id)}"`)}`;
 }
 
@@ -478,12 +487,10 @@ function startWorkout(r) {
 }
 
 // Inputs hold text. Stored sets hold numbers, with time in seconds (typed as minutes or m:ss).
-function toNumber(field, text) {
+function toNumber(field, text, name) {
+  if (field === 'seconds') return C.toSeconds(text, !!name && isHold(name));
   const t = String(text ?? '').trim().replace(',', '.');
-  if (!t) return 0;
-  if (field !== 'seconds') return Math.max(0, +t || 0);
-  const [m, s = 0] = t.split(':');
-  return Math.max(0, Math.round((+m || 0) * 60 + (+s || 0)));
+  return Math.max(0, +t || 0);
 }
 
 function check(i, j) {
@@ -493,10 +500,10 @@ function check(i, j) {
   const fields = activity ? activityFields(ex.name).map(([f]) => f) : C.FIELDS[type];
   const prev = C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i))[j];
   for (const f of fields) {
-    if ((set[f] ?? '') === '' && prev?.[f] !== undefined) set[f] = f === 'seconds' ? clock(prev[f]) : String(prev[f]);
+    if ((set[f] ?? '') === '' && prev?.[f] !== undefined) set[f] = f === 'seconds' && !isHold(ex.name) ? clock(prev[f]) : String(prev[f]);
   }
-  const needed = type === 'cardio' ? ['seconds', 'distance'].some(f => toNumber(f, set[f]) > 0)
-    : toNumber(fields.at(-1), set[fields.at(-1)]) > 0;
+  const needed = type === 'cardio' ? ['seconds', 'distance'].some(f => toNumber(f, set[f], ex.name) > 0)
+    : toNumber(fields.at(-1), set[fields.at(-1)], ex.name) > 0;
   if (!needed) return alert('Enter your numbers for this set first.');
   set.done = true;
   if (!activity) startRest(+ex.rest || 0);
@@ -514,7 +521,7 @@ function finish() {
   const exercises = a.exercises.map(ex => ({
     name: ex.name, note: ex.note ?? '',
     sets: ex.sets.filter(s => s.done).map(s => Object.fromEntries(['weight', 'reps', 'distance', 'seconds', 'speed', 'incline']
-      .map(f => [f, toNumber(f, s[f])]).filter(([f, v]) => v || !['speed', 'incline'].includes(f)))),
+      .map(f => [f, toNumber(f, s[f], ex.name)]).filter(([f, v]) => v || !['speed', 'incline'].includes(f)))),
   })).filter(e => e.sets.length);
   if (!exercises.length) return alert('Check off at least one set, or cancel the workout.');
   const open_ = a.exercises.flatMap(e => e.sets).filter(s => !s.done).length;

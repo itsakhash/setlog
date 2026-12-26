@@ -96,6 +96,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all six
 - **Restore presets:** open Presets and tap Restore deleted presets.
 - **Records and charts:** tap an exercise name.
 - **Cardio and sports:** one entry with a duration (minutes or m:ss) instead of sets and reps. Cardio also has distance in miles.
+- **Holds:** planks, side planks, wall sits and balance work use sets, each with a time in seconds (or m:ss).
 - **Treadmill:** speed (mph) and incline (%) appear for cardio names containing walk, run, jog, sprint or treadmill.
 - **Wrong boxes?** Tap the exercise name, then About, and change "Tracked as".
 - **Back up:** Profile > Export backup. Deleting the home screen app deletes its data.

@@ -23,7 +23,19 @@ export function uid() {
 const CARDIO = /\b(run(ning)?|walk(ing)?|jog(ging)?|sprints?|treadmill|cycling|bike|rowing|swim(ming)?|elliptical|stair ?(master|climber)|hik(e|ing))\b/i;
 
 /** Done once for a length of time, not in sets. Holds like planks still use sets. */
-export const isActivity = (name, type) => type === 'cardio' || (type === 'timed' && !/plank|hold|hang|wall sit|stretch|jump rope/i.test(name));
+export const isActivity = (name, type) => type === 'cardio' || (type === 'timed' && !/plank|\bhold\b|\bhang\b|wall sit|balance|stretch|jump rope/i.test(name));
+
+/** Timed in seconds, over several sets. */
+export const isHold = (name, type) => type === 'timed' && !isActivity(name, type);
+
+/** "1:30" is 90 seconds. A plain number is seconds for holds and minutes otherwise. */
+export function toSeconds(text, plainIsSeconds) {
+  const t = String(text ?? '').trim().replace(',', '.');
+  if (!t) return 0;
+  const parts = t.split(':');
+  const total = parts.length > 1 ? (+parts[0] || 0) * 60 + (+parts[1] || 0) : (+t || 0) * (plainIsSeconds ? 1 : 60);
+  return Math.max(0, Math.round(total));
+}
 
 /** Gets speed and incline boxes. */
 export const isTreadmill = (name, type) => type === 'cardio' && /treadmill|\b(run(ning)?|walk(ing)?|jog(ging)?|sprints?)\b/i.test(name);
@@ -31,7 +43,7 @@ export const isTreadmill = (name, type) => type === 'cardio' && /treadmill|\b(ru
 export function guessType(name, sets = []) {
   if (/assisted/i.test(name)) return 'assisted';
   if (CARDIO.test(name) && !/lunge|carry/i.test(name)) return 'cardio';
-  if (/\b(plank|stretch(ing)?|yoga|basketball|soccer|tennis|climbing|boxing|class|hiit|jump rope|volleyball)\b/i.test(name)) return 'timed';
+  if (/\b(plank|wall sit|balance|hold|hang|stretch(ing)?|yoga|basketball|soccer|tennis|climbing|boxing|class|hiit|jump rope|volleyball)\b/i.test(name)) return 'timed';
   if (sets.length && sets.every(s => !s.weight && !s.distance && s.reps)) return 'bodyweight';
   if (/hanging|push.?up|pull.?up|chin.?up|sit.?up|burpee|air squat|dip$|lunge \(bodyweight\)/i.test(name)) return 'bodyweight';
   return 'weight';

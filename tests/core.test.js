@@ -100,3 +100,15 @@ test('speed and incline are for treadmill work', () => {
   for (const name of ['Incline Walk', 'Running', 'Treadmill', 'Sprints']) assert.ok(C.isTreadmill(name, 'cardio'), name);
   for (const name of ['Swimming', 'Cycling']) assert.ok(!C.isTreadmill(name, 'cardio'), name);
 });
+
+test('holds use sets timed in seconds', () => {
+  for (const name of ['Wall Sit', 'Single Leg Balance', 'Side Plank', 'Plank']) {
+    assert.equal(C.guessType(name), 'timed', name);
+    assert.ok(C.isHold(name, 'timed'), name);
+  }
+  assert.ok(!C.isHold('Yoga', 'timed'));
+  assert.equal(C.guessType('Hanging Leg Raise', [{ weight: 0, reps: 5 }]), 'bodyweight');
+  assert.equal(C.toSeconds('45', true), 45);
+  assert.equal(C.toSeconds('1:30', true), 90);
+  assert.equal(C.toSeconds('30', false), 1800);
+});

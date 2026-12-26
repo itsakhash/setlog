@@ -5,6 +5,9 @@ const routine = (id, group, name, list) => ({
   exercises: list.map(([exercise, sets = 3, reps = '', note = '']) => ({ name: exercise, sets, reps, note, rest: 120 })),
 });
 
+// Always offered when adding an exercise.
+export const EXTRA_EXERCISES = ['Wall Sit', 'Single Leg Balance', 'Side Plank'];
+
 export const MY_ROUTINES = [
   routine('my-push', 'mine', 'Push', [
     ['Incline Bench Press (Smith Machine)', 3, '5-8'],

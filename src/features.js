@@ -61,7 +61,7 @@ export const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'O
 const RULES = [
   ['Core', /crunch|plank|sit.?up|leg raise|\bab\b/i],
   ['Shoulders', /shoulder|overhead press|lateral raise|front raise|reverse fly|face pull/i],
-  ['Legs', /squat|\bleg\b|\bhip\b|lunge|calf|thrust|deadlift|glute/i],
+  ['Legs', /wall sit|squat|\bleg\b|\bhip\b|lunge|calf|thrust|deadlift|glute/i],
   ['Arms', /curl|tricep|pushdown|skull/i],
   ['Chest', /bench|chest|\bfly\b|push.?up|\bdip/i],
   ['Back', /\brow\b|pulldown|pull.?up|chin.?up|back extension|shrug/i],
