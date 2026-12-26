@@ -4,13 +4,14 @@ import { EXTRA_EXERCISES } from './presets.js';
 import * as Sync from './sync.js';
 import * as F from './features.js';
 import * as Swipe from './swipe.js';
+import * as Timer from './timer.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let S = load();
 let tab = 'start';
 let sheet = null; // {kind:'workout'|'editor'|'exercise'|'picker'|'workoutView', ...}
 const stack = [];
-let restEnd = 0, audio = null;
+let timer = null, wakeLock = null; // {kind:'rest'|'ready'|'work', started, end, set?, name?, work?}
 let month = new Date(), query = '';
 
 const $ = s => document.querySelector(s);
@@ -268,6 +269,7 @@ function activityBlock(i) {
     const data = `data-i="${i}" data-j="${j}"`;
     return Swipe.row(`<div class="activity ${set.done ? 'done' : ''}">
       <div class="fields">${activityFields(ex.name).map(([f, label]) => `<label>${label}<input inputmode="decimal" ${data} data-f="${f}" aria-label="${f} set ${j + 1}" placeholder="${esc(prev[j]?.[f] ? (f === 'seconds' ? clock(prev[j][f]) : num(prev[j][f])) : '')}" value="${esc(set[f] ?? '')}"></label>`).join('')}</div>
+      ${set.done ? '' : btn('start-timer', '▶ Start timer', 'wide primary', data)}
       ${btn('check', set.done ? '✓ Done' : 'Mark done', 'wide mark', `${data} aria-label="Complete set ${j + 1}"`)}
     </div>`, { act: 'swipe-exercise', data, label: `Delete ${esc(ex.name)}`, complete: 'check' });
   }).join('');
@@ -282,13 +284,15 @@ function exerciseBlock(i) {
   const prev = C.previousSets(S.workouts, ex.name, occurrence(a.exercises, i));
   const [title, gear] = splitName(ex.name);
   const about = [gear, ex.reps ? `${ex.reps} reps` : '', ex.note, `${clock(ex.rest)} rest`].filter(Boolean).join(', ');
-  const cols = `grid-template-columns:34px 1fr ${fields.map(() => '66px').join(' ')} 42px`;
+  const hold = isHold(ex.name);
+  const cols = `grid-template-columns:34px 1fr ${fields.map(() => '66px').join(' ')}${hold ? ' 42px' : ''} 42px`;
   const rows = ex.sets.map((set, j) => {
     const data = `data-i="${i}" data-j="${j}"`;
     return Swipe.row(`<div class="set ${set.done ? 'done' : ''}" style="${cols}">
       ${btn('del-set', j + 1, 'num', `${data} aria-label="Delete set ${j + 1}"`)}
       <span class="prev">${setText(type, prev[j])}</span>
       ${fields.map(f => `<input inputmode="decimal" ${data} data-f="${f}" aria-label="${f} set ${j + 1}" value="${esc(set[f] ?? '')}">`).join('')}
+      ${hold ? btn('start-timer', '▶', 'play', `${data} aria-label="Start timer for set ${j + 1}"`) : ''}
       ${btn('check', '✓', 'check', `${data} aria-label="Complete set ${j + 1}"`)}
     </div>`, { act: 'swipe-set', data, label: `Delete set ${j + 1}`, complete: 'check' });
   }).join('');
@@ -296,7 +300,7 @@ function exerciseBlock(i) {
     { act: 'swipe-exercise', data: `data-i="${i}"`, label: `Delete ${esc(ex.name)}` });
   return `<section class="exercise">${heading}
     ${suggestion(i, type, prev)}
-    <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${columns(ex.name).map(t => `<span>${t}</span>`).join('')}<span></span></div>
+    <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${columns(ex.name).map(t => `<span>${t}</span>`).join('')}${hold ? '<span></span>' : ''}<span></span></div>
     ${rows}
     <div class="row">${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}${F.platesApply(ex.name) ? btn('plates', 'Plates', 'text', `data-i="${i}"`) : ''}</div>
   </section>`;
@@ -495,7 +499,7 @@ function toNumber(field, text, name) {
 
 function check(i, j) {
   const ex = S.active.exercises[i], set = ex.sets[j];
-  if (set.done) { set.done = false; restEnd = 0; return; }
+  if (set.done) { set.done = false; if (timer?.kind === 'rest') setTimer(null); return; }
   const type = typeOf(ex.name), activity = isActivity(ex.name);
   const fields = activity ? activityFields(ex.name).map(([f]) => f) : C.FIELDS[type];
   const prev = C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i))[j];
@@ -506,6 +510,7 @@ function check(i, j) {
     : toNumber(fields.at(-1), set[fields.at(-1)], ex.name) > 0;
   if (!needed) return alert('Enter your numbers for this set first.');
   set.done = true;
+  if (timer?.set === set) setTimer(null); // checked off by hand
   if (!activity) startRest(+ex.rest || 0);
   const value = s => ({ weight: toNumber('weight', s.weight), reps: toNumber('reps', s.reps) });
   const earlier = [
@@ -538,7 +543,7 @@ function finish() {
     }
   }
   S.active = null;
-  restEnd = 0;
+  setTimer(null);
   persist();
   tab = 'history';
   closeAll();
@@ -547,32 +552,78 @@ function finish() {
 }
 
 /* ---------- rest timer ---------- */
+// Keep the screen on while a timer runs; a locked phone cannot ding.
+async function keepAwake(on) {
+  if (!on) { wakeLock?.release().catch(() => {}); wakeLock = null; return; }
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or low battery */ }
+}
+function setTimer(next) {
+  timer = next;
+  keepAwake(!!timer);
+  tick();
+}
 function startRest(seconds) {
-  restEnd = seconds ? Date.now() + seconds * 1000 : 0;
-  // iPhone only allows sound that was set up during a tap.
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (AC) { audio ??= new AC(); audio.resume(); }
+  // A running exercise timer is never replaced by a rest.
+  if (timer?.kind === 'work' || timer?.kind === 'ready') return;
+  Timer.unlockSound();
+  setTimer(seconds ? Timer.startTimer(seconds, Date.now(), { kind: 'rest' }) : null);
 }
-function beep() {
-  if (!audio) return;
-  for (const at of [0, 0.25, 0.5]) {
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = 880;
-    g.gain.value = 0.2;
-    o.connect(g).connect(audio.destination);
-    o.start(audio.currentTime + at);
-    o.stop(audio.currentTime + at + 0.15);
+
+// Where a set sits now, since rows can be deleted while its timer runs.
+function findSet(set) {
+  const i = S.active?.exercises.findIndex(e => e.sets.includes(set)) ?? -1;
+  return i < 0 ? null : [i, S.active.exercises[i].sets.indexOf(set)];
+}
+const timeText = (seconds, name) => (isHold(name) ? String(seconds) : clock(seconds));
+
+function startWork(i, j) {
+  const ex = S.active.exercises[i], set = ex.sets[j];
+  const last = C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i))[j]?.seconds;
+  const seconds = toNumber('seconds', set.seconds, ex.name) || last || 0;
+  if (!seconds) return alert('Enter how long to time first.');
+  set.seconds = timeText(seconds, ex.name);
+  Timer.unlockSound();
+  setTimer(Timer.startTimer(Timer.READY_SECONDS, Date.now(), { kind: 'ready', work: seconds, set, name: ex.name }));
+  persist();
+  render();
+}
+
+function timerDone() {
+  const done = timer;
+  if (done.kind === 'ready') {
+    Timer.go();
+    return setTimer(Timer.afterReady(done));
   }
+  Timer.ding();
+  setTimer(null);
+  const at = done.kind === 'work' && findSet(done.set);
+  if (!at) return;
+  done.set.seconds = timeText(Timer.secondsDone(done, done.end), done.name);
+  if (!done.set.done) check(...at); // also starts the rest
+  persist();
+  render();
 }
+
+// "Skip" on a rest, "Stop" on an exercise: stopping keeps the time done, unchecked.
+function stopTimer() {
+  const t = timer;
+  setTimer(null);
+  if (t?.kind !== 'work' || !findSet(t.set)) return;
+  t.set.seconds = timeText(Timer.secondsDone(t, Date.now()), t.name);
+  persist();
+  render();
+}
+
 function tick() {
   const el = $('#elapsed');
   if (el && S.active) el.textContent = clock((Date.now() - S.active.startedAt) / 1000);
-  const bar = $('#timer');
-  if (restEnd && Date.now() >= restEnd) { restEnd = 0; beep(); }
-  bar.hidden = !restEnd;
-  if (restEnd) {
-    const left = (restEnd - Date.now()) / 1000;
-    $('#left').textContent = clock(Math.ceil(left));
+  if (timer && Date.now() >= timer.end) return timerDone();
+  $('#timer').hidden = !timer;
+  if (timer) {
+    $('#left').textContent = clock(Timer.secondsLeft(timer, Date.now()));
+    $('#timer-label').textContent = { rest: 'Rest', ready: 'Get ready', work: timer.name }[timer.kind];
+    $('#timer-stop').textContent = timer.kind === 'rest' ? 'Skip' : 'Stop';
+    $('#timer').classList.toggle('ready', timer.kind === 'ready');
   }
 }
 
@@ -640,9 +691,10 @@ const actions = {
   'restore-presets': () => { S.routines.push(...missingPresets()); persist(); render(); },
   check: d => { check(+d.i, +d.j); persist(); render(); },
   finish,
-  cancel: () => { if (confirm('Cancel this workout? Nothing will be saved.')) { S.active = null; restEnd = 0; persist(); closeAll(); } },
-  'add-rest': d => { if (restEnd) { restEnd += +d.s * 1000; tick(); } },
-  'skip-rest': () => { restEnd = 0; tick(); },
+  cancel: () => { if (confirm('Cancel this workout? Nothing will be saved.')) { S.active = null; setTimer(null); persist(); closeAll(); } },
+  'add-time': d => { if (timer) { timer = Timer.adjust(timer, +d.s); tick(); } },
+  'stop-timer': stopTimer,
+  'start-timer': d => startWork(+d.i, +d.j),
   exercise: d => open({ kind: 'exercise', name: d.name, view: 'Records' }),
   range: d => setRange(+d.i),
   'view-tab': d => { sheet.view = d.view; render(); },
@@ -674,7 +726,7 @@ const actions = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  erase: () => { if (confirm('Erase every workout and template on this device? Anything already synced stays in your account.')) { cloud?.signOut(); cloud?.forget(); erase(); S = load(); restEnd = 0; closeAll(); } },
+  erase: () => { if (confirm('Erase every workout and template on this device? Anything already synced stays in your account.')) { cloud?.signOut(); cloud?.forget(); erase(); S = load(); setTimer(null); closeAll(); } },
 };
 
 document.addEventListener('click', e => {

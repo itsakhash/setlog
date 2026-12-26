@@ -89,8 +89,11 @@ footer .sel { color:var(--orange); }
 #sheet:not([hidden]) ~ #timer { bottom:0; padding-bottom:calc(env(safe-area-inset-bottom) + 18px); }
 #left { flex:1; font-size:56px; font-weight:800; line-height:1; letter-spacing:-2px; }
 #timer button { background:none; color:#000; font-weight:700; padding:6px; min-width:44px; }
-#timer div { text-align:center; font-weight:600; }
-#timer div button { display:block; text-decoration:underline; }
+#timer div { text-align:center; font-weight:600; max-width:104px; }
+#timer.ready [data-act=add-time] { visibility:hidden; }
+#timer-label { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.play { width:42px; height:42px; padding:0; border-radius:50%; background:var(--fill); color:var(--orange); font-size:14px; }
+#timer div button { display:block; margin:auto; text-decoration:underline; }
 
 .tip { background:var(--fill); border-radius:12px; padding:10px 14px; margin-top:12px; }
 .tip > div { min-width:0; }

@@ -68,8 +68,9 @@ The tests are already in place:
       tests/sync.test.js    <- tests src/sync.js (merging, two devices, sign in)
       tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates, time frames, Health link)
       tests/swipe.test.js    <- tests src/swipe.js (swipe distances and rows)
+      tests/timer.test.js    <- tests src/timer.js (countdown)
 
-If you copy files by hand, create a `tests` folder next to `src` and put all six test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all seven test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -82,6 +83,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all six
 | `src/sync.js` | Sign in and sync |
 | `src/features.js` | Suggestions, records, muscles and plates |
 | `src/swipe.js` | Swipe to complete and delete |
+| `src/timer.js` | Countdown and ding |
 | `src/config.js` | Your Supabase URL and publishable key |
 | `supabase/setup.sql` | Creates the database table and its privacy rules |
 | `supabase/update-1.sql` | One-time change for body weight sync |
@@ -97,11 +99,12 @@ If you copy files by hand, create a `tests` folder next to `src` and put all six
 - **Records and charts:** tap an exercise name.
 - **Cardio and sports:** one entry with a duration (minutes or m:ss) instead of sets and reps. Cardio also has distance in miles.
 - **Holds:** planks, side planks, wall sits and balance work use sets, each with a time in seconds (or m:ss).
+- **Exercise timer:** tap ▶ on a hold, or Start timer on cardio and sports. After a 5 second get-ready count and a short tone, it counts down in the rest timer bar, dings, and checks the set off. Stop keeps the time done so far.
 - **Treadmill:** speed (mph) and incline (%) appear for cardio names containing walk, run, jog, sprint or treadmill.
 - **Wrong boxes?** Tap the exercise name, then About, and change "Tracked as".
 - **Back up:** Profile > Export backup. Deleting the home screen app deletes its data.
 
 ## Limits
-- The rest timer beeps only while the app is open on screen. The silent switch may mute it.
+- Timers ding only while Setlog is open on screen, so it asks the phone to stay awake. The silent switch may mute the ding.
 - 1RM uses the Brzycki formula.
 - Template records (times done, best volume, most sets) match workouts by name, so renaming a template starts them over.
