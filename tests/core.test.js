@@ -84,3 +84,19 @@ test('type guessing', () => {
   assert.equal(C.guessType('Seated Row (Cable)'), 'weight');
   assert.equal(C.guessType('Lying Leg Curl (Machine)'), 'weight');
 });
+
+test('activities use a duration, holds and lifts use sets', () => {
+  for (const name of ['Incline Walk', 'Running', 'Treadmill', 'Swimming', 'Jogging', 'Cycling']) {
+    assert.equal(C.guessType(name), 'cardio', name);
+    assert.ok(C.isActivity(name, C.guessType(name)), name);
+  }
+  assert.ok(C.isActivity('Yoga', 'timed'));
+  assert.ok(!C.isActivity('Plank', 'timed'));
+  assert.ok(!C.isActivity('Jump Rope', 'timed'));
+  assert.equal(C.guessType('Walking Lunge (Dumbbell)'), 'weight');
+});
+
+test('speed and incline are for treadmill work', () => {
+  for (const name of ['Incline Walk', 'Running', 'Treadmill', 'Sprints']) assert.ok(C.isTreadmill(name, 'cardio'), name);
+  for (const name of ['Swimming', 'Cycling']) assert.ok(!C.isTreadmill(name, 'cardio'), name);
+});

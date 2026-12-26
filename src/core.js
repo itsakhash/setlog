@@ -20,9 +20,17 @@ export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+const CARDIO = /\b(run(ning)?|walk(ing)?|jog(ging)?|sprints?|treadmill|cycling|bike|rowing|swim(ming)?|elliptical|stair ?(master|climber)|hik(e|ing))\b/i;
+
+/** Done once for a length of time, not in sets. Holds like planks still use sets. */
+export const isActivity = (name, type) => type === 'cardio' || (type === 'timed' && !/plank|hold|hang|wall sit|stretch|jump rope/i.test(name));
+
+/** Gets speed and incline boxes. */
+export const isTreadmill = (name, type) => type === 'cardio' && /treadmill|\b(run(ning)?|walk(ing)?|jog(ging)?|sprints?)\b/i.test(name);
+
 export function guessType(name, sets = []) {
   if (/assisted/i.test(name)) return 'assisted';
-  if (/\b(run(ning)?|walk(ing)?|cycling|bike|rowing|swim(ming)?|elliptical|hik(e|ing))\b/i.test(name)) return 'cardio';
+  if (CARDIO.test(name) && !/lunge|carry/i.test(name)) return 'cardio';
   if (/\b(plank|stretch(ing)?|yoga|basketball|soccer|tennis|climbing|boxing|class|hiit|jump rope|volleyball)\b/i.test(name)) return 'timed';
   if (sets.length && sets.every(s => !s.weight && !s.distance && s.reps)) return 'bodyweight';
   if (/hanging|push.?up|pull.?up|chin.?up|sit.?up|burpee|air squat|dip$|lunge \(bodyweight\)/i.test(name)) return 'bodyweight';

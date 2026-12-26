@@ -127,6 +127,12 @@ a.button { display:block; text-decoration:none; padding:12px; }
 .swipe-delete svg { width:28px; height:28px; fill:none; stroke:var(--danger); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .swipe-check { left:0; right:0; justify-content:flex-start; padding-left:24px; background:var(--red); color:#000; font-size:30px; font-weight:800; }
 .swipe.left .swipe-delete, .swipe.right .swipe-check { visibility:visible; }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+.fields input, .three input { font-size:18px; }
+.fields input::placeholder { color:#5d5751; }
+.activity .mark { margin:4px 0 8px; }
+.activity.done .mark { background:var(--orange); color:var(--on); }
+.plan .wrap { flex:1; }
 .exercise { border-bottom:1px solid var(--line); padding:14px 0 6px; }
 .exercise h2 { font-size:28px; }
 .exercise .set.head { margin-top:8px; }

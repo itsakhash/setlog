@@ -98,12 +98,31 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
 }
+const isActivity = name => C.isActivity(name, typeOf(name));
+// The boxes shown for an activity: [stored field, label].
+const activityFields = name => [
+  ['seconds', 'Duration (min)'],
+  ...(typeOf(name) === 'cardio' ? [['distance', 'Distance (mi)']] : []),
+  ...(C.isTreadmill(name, typeOf(name)) ? [['speed', 'Speed (mph)'], ['incline', 'Incline (%)']] : []),
+];
+const targetText = e => [e.duration && `${e.duration} min`, e.speed && `${e.speed} mph`, e.incline && `${e.incline}% incline`].filter(Boolean).join(', ');
+// Planned time, speed and incline are filled in ready to check off.
+function plannedSets(e) {
+  if (!isActivity(e.name)) return newSets(Math.max(1, +e.sets || 1));
+  const set = { done: false };
+  if (e.duration) set.seconds = String(e.duration);
+  if (C.isTreadmill(e.name, typeOf(e.name))) for (const f of ['speed', 'incline']) if (e[f]) set[f] = String(e[f]);
+  return [set];
+}
 const occurrence = (list, i) => list.slice(0, i).filter(e => e.name === list[i].name).length;
 
 function setText(type, s) {
   if (!s) return '—';
   if (type === 'bodyweight') return `${s.reps} reps`;
-  if (type === 'cardio') return `${num(s.distance)} mi in ${clock(s.seconds)}`;
+  if (type === 'cardio') {
+    return [s.seconds && clock(s.seconds), s.distance && `${num(s.distance)} mi`, s.speed && `${num(s.speed)} mph`, s.incline && `${num(s.incline)}% incline`]
+      .filter(Boolean).join(', ') || '—';
+  }
   if (type === 'timed') return clock(s.seconds);
   return `${num(s.weight)} lb${type === 'assisted' ? ' assist' : ''} × ${s.reps}`;
 }
@@ -234,7 +253,23 @@ function exerciseList(act) {
 // "Incline Bench Press (Smith Machine)" shows as a title plus its equipment.
 const splitName = name => name.match(/^(.*?) \((.*)\)$/)?.slice(1) ?? [name, ''];
 
+function activityBlock(i) {
+  const a = S.active, ex = a.exercises[i];
+  const prev = C.previousSets(S.workouts, ex.name, occurrence(a.exercises, i));
+  const blocks = ex.sets.map((set, j) => {
+    const data = `data-i="${i}" data-j="${j}"`;
+    return Swipe.row(`<div class="activity ${set.done ? 'done' : ''}">
+      <div class="fields">${activityFields(ex.name).map(([f, label]) => `<label>${label}<input inputmode="decimal" ${data} data-f="${f}" aria-label="${f} set ${j + 1}" placeholder="${esc(prev[j]?.[f] ? (f === 'seconds' ? clock(prev[j][f]) : num(prev[j][f])) : '')}" value="${esc(set[f] ?? '')}"></label>`).join('')}</div>
+      ${btn('check', set.done ? '✓ Done' : 'Mark done', 'wide mark', `${data} aria-label="Complete set ${j + 1}"`)}
+    </div>`, { act: 'swipe-exercise', data, label: `Delete ${esc(ex.name)}`, complete: 'check' });
+  }).join('');
+  const heading = Swipe.row(`${btn('exercise', `<h2>${esc(ex.name)}</h2>`, 'title', `data-name="${esc(ex.name)}"`)}<p>${esc([ex.note, prev[0] ? `Last time: ${setText(typeOf(ex.name), prev[0])}` : ''].filter(Boolean).join('. '))}</p>`,
+    { act: 'swipe-exercise', data: `data-i="${i}"`, label: `Delete ${esc(ex.name)}` });
+  return `<section class="exercise">${heading}${blocks}</section>`;
+}
+
 function exerciseBlock(i) {
+  if (isActivity(S.active.exercises[i].name)) return activityBlock(i);
   const a = S.active, ex = a.exercises[i], type = typeOf(ex.name), fields = C.FIELDS[type];
   const prev = C.previousSets(S.workouts, ex.name, occurrence(a.exercises, i));
   const [title, gear] = splitName(ex.name);
@@ -275,6 +310,17 @@ function workoutSheet() {
     </div>`;
 }
 
+// Sets and reps for lifting; duration, speed and incline for cardio.
+function targetBoxes(e, i) {
+  const box = (field, label, mode = 'decimal') => `<label>${label}<input inputmode="${mode}" data-i="${i}" data-r="${field}" value="${esc(e[field] ?? '')}"></label>`;
+  if (isActivity(e.name)) {
+    const treadmill = C.isTreadmill(e.name, typeOf(e.name));
+    return `<div class="three">${box('duration', 'Duration (min)')}${treadmill ? box('speed', 'Speed (mph)') + box('incline', 'Incline (%)') : ''}</div>`;
+  }
+  const timed = typeOf(e.name) === 'timed';
+  return `<div class="three">${box('sets', 'Sets', 'numeric')}${timed ? box('duration', 'Duration (min)') : box('reps', 'Reps', 'text')}${box('rest', 'Rest (sec)', 'numeric')}</div>`;
+}
+
 function editorSheet() {
   const r = sheet.draft, st = C.routineStats(S.workouts, r.name);
   return `<header>${btn('close', 'Cancel', 'text')}<b>Edit template</b>${btn('save-routine', 'Save', 'text')}</header>
@@ -285,11 +331,7 @@ function editorSheet() {
         ${btn('move', '↑', 'text', `data-i="${i}" data-step="-1" aria-label="Move up"`)}
         ${btn('move', '↓', 'text', `data-i="${i}" data-step="1" aria-label="Move down"`)}
         ${btn('remove-routine-ex', '✕', 'text', `data-i="${i}" aria-label="Remove"`)}</span></div>
-      <div class="three">
-        <label>Sets<input inputmode="numeric" data-i="${i}" data-r="sets" value="${esc(e.sets)}"></label>
-        <label>Reps<input data-i="${i}" data-r="reps" value="${esc(e.reps)}"></label>
-        <label>Rest (sec)<input inputmode="numeric" data-i="${i}" data-r="rest" value="${esc(e.rest)}"></label>
-      </div>
+      ${targetBoxes(e, i)}
       <label>Note<input data-i="${i}" data-r="note" value="${esc(e.note)}"></label>
     </section>`, { act: 'remove-routine-ex', data: `data-i="${i}"`, label: `Delete ${esc(e.name)}` })).join('')}
     ${btn('pick', '+ Add exercise', 'wide', 'data-target="routine"')}
@@ -400,7 +442,7 @@ function previewSheet() {
   const last = C.routineStats(S.workouts, r.name).last;
   return `<header>${btn('close', '✕', 'text', 'aria-label="Close"')}<b>${esc(r.name)}</b>${btn('edit', 'Edit', 'text', `data-id="${esc(r.id)}"`)}</header>
     ${last ? `<p>Last Performed: ${niceDate(last)}</p>` : ''}
-    ${r.exercises.map(e => `<div class="row plan"><b>${esc(e.sets)} × ${esc(e.name)}</b>${btn('exercise', '?', 'text', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
+    ${r.exercises.map(e => `<div class="row plan"><b class="wrap">${isActivity(e.name) ? `${esc(e.name)}<small>${esc(targetText(e))}</small>` : `${esc(e.sets)} × ${esc(e.name)}`}</b>${btn('exercise', '?', 'text', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
     ${btn('start', 'Start Workout', 'wide primary', `data-id="${esc(r.id)}"`)}`;
 }
 
@@ -429,7 +471,7 @@ function startWorkout(r) {
   if (S.active) { alert('Finish or cancel your current workout first.'); return open({ kind: 'workout' }); }
   S.active = {
     name: r?.name ?? 'Workout', routineId: r?.id ?? null, date: C.formatLocal(new Date()), startedAt: Date.now(),
-    exercises: (r?.exercises ?? []).map(e => ({ ...e, sets: newSets(Math.max(1, +e.sets || 1)) })),
+    exercises: (r?.exercises ?? []).map(e => ({ ...e, sets: plannedSets(e) })),
   };
   persist();
   open({ kind: 'workout' });
@@ -447,16 +489,17 @@ function toNumber(field, text) {
 function check(i, j) {
   const ex = S.active.exercises[i], set = ex.sets[j];
   if (set.done) { set.done = false; restEnd = 0; return; }
-  const type = typeOf(ex.name), fields = C.FIELDS[type];
+  const type = typeOf(ex.name), activity = isActivity(ex.name);
+  const fields = activity ? activityFields(ex.name).map(([f]) => f) : C.FIELDS[type];
   const prev = C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i))[j];
   for (const f of fields) {
-    if ((set[f] ?? '') === '' && prev) set[f] = f === 'seconds' ? clock(prev[f]) : String(prev[f]);
+    if ((set[f] ?? '') === '' && prev?.[f] !== undefined) set[f] = f === 'seconds' ? clock(prev[f]) : String(prev[f]);
   }
-  const needed = type === 'cardio' ? fields.some(f => toNumber(f, set[f]) > 0)
+  const needed = type === 'cardio' ? ['seconds', 'distance'].some(f => toNumber(f, set[f]) > 0)
     : toNumber(fields.at(-1), set[fields.at(-1)]) > 0;
   if (!needed) return alert('Enter your numbers for this set first.');
   set.done = true;
-  startRest(+ex.rest || 0);
+  if (!activity) startRest(+ex.rest || 0);
   const value = s => ({ weight: toNumber('weight', s.weight), reps: toNumber('reps', s.reps) });
   const earlier = [
     ...C.exerciseHistory(S.workouts, ex.name).flatMap(h => h.sets),
@@ -470,7 +513,8 @@ function finish() {
   const a = S.active;
   const exercises = a.exercises.map(ex => ({
     name: ex.name, note: ex.note ?? '',
-    sets: ex.sets.filter(s => s.done).map(s => Object.fromEntries(['weight', 'reps', 'distance', 'seconds'].map(f => [f, toNumber(f, s[f])]))),
+    sets: ex.sets.filter(s => s.done).map(s => Object.fromEntries(['weight', 'reps', 'distance', 'seconds', 'speed', 'incline']
+      .map(f => [f, toNumber(f, s[f])]).filter(([f, v]) => v || !['speed', 'incline'].includes(f)))),
   })).filter(e => e.sets.length);
   if (!exercises.length) return alert('Check off at least one set, or cancel the workout.');
   const open_ = a.exercises.flatMap(e => e.sets).filter(s => !s.done).length;
@@ -480,10 +524,10 @@ function finish() {
   S.workouts = C.mergeWorkouts(S.workouts, [done]);
   const r = S.routines.find(x => x.id === a.routineId);
   if (r) {
-    const shape = list => JSON.stringify(list.map(e => [e.name, +e.sets || e.sets.length]));
+    const shape = list => JSON.stringify(list.map(e => [e.name, isActivity(e.name) ? 1 : +e.sets || e.sets.length]));
     const now = a.exercises.map(e => [e.name, e.sets.length]);
     if (shape(r.exercises) !== JSON.stringify(now) && confirm(`Update the "${r.name}" template to match the exercises and sets you just did?`)) {
-      r.exercises = a.exercises.map(({ name, reps = '', note = '', rest = 120, sets }) => ({ name, reps, note, rest, sets: sets.length }));
+      r.exercises = a.exercises.map(({ sets, reps = '', note = '', rest = 120, ...e }) => ({ ...e, reps, note, rest, sets: sets.length }));
     }
   }
   S.active = null;
@@ -557,7 +601,7 @@ const actions = {
     const ex = { name: d.name, reps: '', note: '', rest: 120 };
     sheet = stack.pop();
     if (target === 'routine') sheet.draft.exercises.push({ ...ex, sets: 3 });
-    else { S.active.exercises.push({ ...ex, sets: newSets(3) }); persist(); }
+    else { S.active.exercises.push({ ...ex, sets: isActivity(d.name) ? newSets(1) : newSets(3) }); persist(); }
     query = ''; render();
     if (target !== 'routine') document.querySelector('#sheet section:last-of-type')?.scrollIntoView({ block: 'center' });
   },

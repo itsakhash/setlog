@@ -95,7 +95,9 @@ If you copy files by hand, create a `tests` folder next to `src` and put all six
 - **Delete:** swipe left, then tap the red trash icon. Works on sets, on an exercise's name, on exercises in the template editor, and on templates and presets.
 - **Restore presets:** open Presets and tap Restore deleted presets.
 - **Records and charts:** tap an exercise name.
-- **Cardio and sports:** time is in minutes (or m:ss), distance in miles.
+- **Cardio and sports:** one entry with a duration (minutes or m:ss) instead of sets and reps. Cardio also has distance in miles.
+- **Treadmill:** speed (mph) and incline (%) appear for cardio names containing walk, run, jog, sprint or treadmill.
+- **Wrong boxes?** Tap the exercise name, then About, and change "Tracked as".
 - **Back up:** Profile > Export backup. Deleting the home screen app deletes its data.
 
 ## Limits
