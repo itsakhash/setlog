@@ -92,3 +92,18 @@ footer .sel { color:var(--orange); }
 #timer button { background:none; color:#000; font-weight:700; padding:6px; min-width:44px; }
 #timer div { text-align:center; font-weight:600; }
 #timer div button { display:block; text-decoration:underline; }
+
+.tip { background:var(--fill); border-radius:12px; padding:10px 14px; margin-top:12px; }
+.tip > div { min-width:0; }
+.primary-small { flex:none; background:var(--orange); color:var(--on); font-weight:700; }
+#weigh input { flex:1; }
+.muscle { display:grid; grid-template-columns:84px 1fr 30px; gap:10px; align-items:center; padding:5px 0; }
+.muscle div { position:relative; height:10px; background:var(--fill); border-radius:5px; }
+.muscle i { position:absolute; inset:0 auto 0 0; background:var(--orange); border-radius:5px; }
+.muscle em { position:absolute; top:-3px; width:2px; height:16px; background:var(--amber); }
+.muscle b { text-align:right; }
+.plates { display:flex; align-items:center; gap:4px; min-height:120px; }
+.plates i { display:flex; align-items:center; justify-content:center; width:38px; border-radius:8px; background:var(--orange); color:var(--on); font-style:normal; font-weight:700; font-size:13px; }
+.row > span.wrap { flex-shrink:1; white-space:normal; }
+.gold { color:var(--amber); font-weight:700; }
+#toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 112px); z-index:5; background:var(--amber); color:#000; font-weight:800; text-align:center; border-radius:12px; padding:12px; }

@@ -1,6 +1,7 @@
 import * as C from './core.js';
 import { load, save, erase, validate, fresh } from './storage.js';
 import * as Sync from './sync.js';
+import * as F from './features.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let S = load();
@@ -86,6 +87,16 @@ const allNames = () => [...new Set([
   ...S.workouts.flatMap(w => w.exercises.map(e => e.name)),
 ])].sort((a, b) => a.localeCompare(b));
 const typeOf = name => S.types[name] ?? C.guessType(name, C.previousSets(S.workouts, name));
+const muscleOf = name => S.muscles[name] ?? F.guessMuscle(name);
+const barOf = name => S.bars[name] ?? F.defaultBar(name);
+let toastTimer = null;
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
 const occurrence = (list, i) => list.slice(0, i).filter(e => e.name === list[i].name).length;
 
 function setText(type, s) {
@@ -145,11 +156,55 @@ function calendar() {
   return `<div class="row">${btn('month', '‹', 'text', 'data-step="-1"')}<b>${month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>${btn('month', '›', 'text', 'data-step="1"')}</div><div class="cal">${cells}</div>`;
 }
 
+function muscleSection() {
+  const data = F.weeklySets(S.workouts, muscleOf, typeOf, C.formatLocal(new Date()));
+  const rows = F.MUSCLES.filter(m => data[m].week || data[m].average);
+  const max = Math.max(1, ...rows.map(m => Math.max(data[m].week, data[m].average)));
+  return `<h3>Sets per muscle this week</h3>${rows.length ? rows.map(m => `
+    <div class="muscle"><span>${m}</span><div><i style="width:${data[m].week / max * 100}%"></i><em style="left:${data[m].average / max * 100}%"></em></div><b>${data[m].week}</b></div>`).join('')
+    + '<p>The mark shows your weekly average over the 4 weeks before.</p>' : '<p>No sets in the last 5 weeks.</p>'}`;
+}
+
+function bodySection() {
+  const list = S.bodyweight, last = list.at(-1);
+  return `<h3>Body weight</h3>
+    <form id="weigh" class="row"><input name="weight" inputmode="decimal" placeholder="${last ? `${last.weight} lb` : 'lb'}" aria-label="Today's weight in pounds" required><button class="primary-small">Save today</button></form>
+    ${list.length > 1 ? chart(list.map(b => ({ date: b.id + ' 12:00:00', v: b.weight })), 'Trend (lb)') : ''}
+    ${[...list].reverse().slice(0, 5).map(b => `<div class="row plan"><span>${niceDate(b.id + ' 12:00:00')}</span><span><b>${b.weight} lb</b> ${btn('delete-weight', '✕', 'text quiet', `data-id="${b.id}" aria-label="Delete entry"`)}</span></div>`).join('')}`;
+}
+
+function platesSheet() {
+  const r = F.plates(sheet.total, sheet.bar);
+  return `<header>${btn('close', 'Back', 'text')}<b>Plates</b><span></span></header>
+    <h2>${esc(sheet.name)}</h2>
+    <label>Total weight (lb)<input inputmode="decimal" data-plate="total" value="${sheet.total || ''}"></label>
+    <label>Bar or empty sled (lb)<input inputmode="decimal" data-plate="bar" value="${sheet.bar}"></label>
+    <div id="plate-result">${plateResult(r)}</div>`;
+}
+function plateResult(r) {
+  if (!r) return '<p>Enter a total at least as heavy as the bar.</p>';
+  return `<p>On each side</p><div class="plates">${r.list.map(p => `<i style="height:${34 + p * 1.6}px">${p}</i>`).join('') || '<p>Nothing, just the bar.</p>'}</div>
+    ${r.left ? `<p>${r.left} lb per side cannot be made with these plates.</p>` : ''}`;
+}
+
+function summarySheet() {
+  const r = sheet.summary;
+  const change = (now, then) => (now === then ? 'same as last time' : `${now > then ? 'up' : 'down'} ${Math.abs(Math.round(now - then)).toLocaleString()} from last time`);
+  return `<header><span></span>${btn('close', 'Done', 'text')}</header>
+    <h1>${esc(sheet.name)} done</h1>
+    <div class="stats"><div><b>${clock(r.duration)}</b>time</div><div><b>${r.sets}</b>sets</div><div><b>${Math.round(r.volume).toLocaleString()}</b>lb lifted</div></div>
+    ${r.last ? `<p>Volume ${change(r.volume, r.last.volume)}, ${niceDate(r.last.date)}. Sets: ${r.sets} now, ${r.last.sets} then.</p>` : '<p>First time logging this one.</p>'}
+    <h3>${r.records.length ? 'New records' : 'No new records this time'}</h3>
+    ${r.records.map(x => `<div class="row plan"><span class="wrap">${esc(x.name)}<small>${x.label}</small></span><span class="gold">${setText(typeOf(x.name), x.set)}</span></div>`).join('')}`;
+}
+
 function profileTab() {
   const s = C.weekStreaks(S.workouts);
   return `<h1>Profile</h1>
     <div class="stats"><div><b>${S.workouts.length}</b>workouts</div><div><b>${s.current}</b>week streak</div><div><b>${s.best}</b>best streak</div></div>
     ${calendar()}
+    ${muscleSection()}
+    ${bodySection()}
     ${account()}
     <h3>Your data</h3>
     <label class="wide button">Import Strong CSV<input type="file" id="csv" accept=".csv,text/csv" hidden></label>
@@ -191,10 +246,17 @@ function exerciseBlock(i) {
   const jump = (j, label) => (a.exercises[j] ? btn('step', `<small>${label}</small>${esc(a.exercises[j].name)}`, 'jump', `data-i="${j}"`) : '');
   return `${btn('exercise', `<h1>${esc(title)}</h1>`, 'title', `data-name="${esc(ex.name)}"`)}
     <p>${esc(about)}</p>
+    ${suggestion(i, type, prev)}
     <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${C.TYPES[type].map(t => `<span>${t}</span>`).join('')}<span></span></div>
     ${rows}
-    ${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}
+    <div class="row">${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}${F.platesApply(ex.name) ? btn('plates', 'Plates', 'text', `data-i="${i}"`) : ''}</div>
     <nav class="jumps">${jump(i + 1, `Next, ${i + 2} of ${a.exercises.length}`)}${jump(i - 1, 'Previous')}</nav>`;
+}
+
+function suggestion(i, type, prev) {
+  const s = F.suggest(prev, S.active.exercises[i].reps, type);
+  if (!s) return '';
+  return `<div class="tip row"><div><b>Try ${num(s.weight)} lb${type === 'assisted' ? ' assist' : ''}</b><small>You hit ${s.reps} reps on every set last time.</small></div>${btn('use-weight', 'Use', 'primary-small', `data-i="${i}" data-w="${s.weight}"`)}</div>`;
 }
 
 function workoutSheet() {
@@ -252,7 +314,8 @@ function exerciseSheet() {
   const series = score => hist.map(h => ({ date: h.date, v: Math.round(Math.max(...h.sets.map(score)) * 100) / 100 })).filter(p => p.v > 0);
   let body = '';
   if (view === 'About') {
-    body = `<label>Tracked as<select data-type="${esc(name)}">${Object.keys(C.TYPES).map(t => `<option ${t === type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    body = `<label>Muscle group<select data-muscle="${esc(name)}">${F.MUSCLES.map(m => `<option ${m === muscleOf(name) ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+      <label>Tracked as<select data-type="${esc(name)}">${Object.keys(C.TYPES).map(t => `<option ${t === type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <p class="dim">Done in ${hist.length} workouts.</p>`;
   } else if (view === 'History') {
     body = [...hist].reverse().map(h => `<div class="card"><b>${esc(h.workout.name)}</b><small>${niceDate(h.date)}</small><p>${h.sets.map(s => setText(type, s)).join('<br>')}</p></div>`).join('') || '<p class="dim">No history yet.</p>';
@@ -308,14 +371,14 @@ function render() {
   const gone = (sheet?.kind === 'preview' && !S.routines.some(r => r.id === sheet.id))
     || (sheet?.kind === 'workoutView' && !S.workouts.some(w => w.id === sheet.id));
   if (gone) return closeAll();
-  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet }[sheet.kind]() : '';
+  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet, plates: platesSheet, summary: summarySheet }[sheet.kind]() : '';
   box.scrollTop = sameKind ? top : 0;
   document.querySelectorAll('footer button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
   tick();
 }
 const open = s => { if (sheet) stack.push(sheet); sheet = s; query = ''; render(); };
-const close = () => { sheet = stack.pop() ?? null; query = ''; render(); };
-const closeAll = () => { stack.length = 0; sheet = null; render(); };
+const close = () => { $('#toast').hidden = true; sheet = stack.pop() ?? null; query = ''; render(); };
+const closeAll = () => { $('#toast').hidden = true; stack.length = 0; sheet = null; render(); };
 
 /* ---------- workout ---------- */
 function newSets(n) { return Array.from({ length: n }, () => ({ done: false })); }
@@ -351,6 +414,13 @@ function check(i, j) {
   if (!needed) return alert('Enter your numbers for this set first.');
   set.done = true;
   startRest(+ex.rest || 0);
+  const value = s => ({ weight: toNumber('weight', s.weight), reps: toNumber('reps', s.reps) });
+  const earlier = [
+    ...C.exerciseHistory(S.workouts, ex.name).flatMap(h => h.sets),
+    ...S.active.exercises.filter(e => e.name === ex.name).flatMap(e => e.sets).filter(s => s.done && s !== set).map(value),
+  ];
+  const record = F.recordBroken(earlier, value(set), type);
+  if (record) toast(`${record}: ${setText(type, value(set))}`);
 }
 
 function finish() {
@@ -362,7 +432,9 @@ function finish() {
   if (!exercises.length) return alert('Check off at least one set, or cancel the workout.');
   const open_ = a.exercises.flatMap(e => e.sets).filter(s => !s.done).length;
   if (open_ && !confirm(`${open_} unchecked sets will not be saved. Finish?`)) return;
-  S.workouts = C.mergeWorkouts(S.workouts, [{ id: C.uid(), name: a.name, date: a.date, duration: Math.round((Date.now() - a.startedAt) / 1000), exercises }]);
+  const done = { id: C.uid(), name: a.name, date: a.date, duration: Math.round((Date.now() - a.startedAt) / 1000), exercises };
+  const summary = F.summarize(S.workouts, done, typeOf);
+  S.workouts = C.mergeWorkouts(S.workouts, [done]);
   const r = S.routines.find(x => x.id === a.routineId);
   if (r) {
     const shape = list => JSON.stringify(list.map(e => [e.name, +e.sets || e.sets.length]));
@@ -377,6 +449,7 @@ function finish() {
   tab = 'history';
   closeAll();
   window.scrollTo(0, 0);
+  open({ kind: 'summary', name: done.name, summary });
 }
 
 /* ---------- rest timer ---------- */
@@ -475,6 +548,17 @@ const actions = {
   month: d => { month = new Date(month.getFullYear(), month.getMonth() + +d.step, 1); render(); },
   sync: () => syncNow(),
   'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; render(); } },
+  'use-weight': d => {
+    for (const s of S.active.exercises[+d.i].sets) if (!s.done) s.weight = d.w;
+    persist(); render();
+  },
+  plates: d => {
+    const ex = S.active.exercises[+d.i];
+    const next = ex.sets.find(s => !s.done) ?? ex.sets.at(-1);
+    const prev = C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, +d.i));
+    open({ kind: 'plates', name: ex.name, bar: barOf(ex.name), total: toNumber('weight', next?.weight) || prev[0]?.weight || 0 });
+  },
+  'delete-weight': d => { if (confirm('Delete this entry?')) { S.bodyweight = S.bodyweight.filter(b => b.id !== d.id); persist(); render(); } },
   export: async () => {
     const file = new File([JSON.stringify(S)], `setlog-backup-${C.dayKey(C.formatLocal(new Date()))}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
@@ -493,6 +577,11 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if (t.id === 'search') { query = t.value; $('#list').innerHTML = exerciseList(sheet?.kind === 'picker' ? 'choose' : 'exercise'); }
+  else if (d.plate) {
+    sheet[d.plate] = toNumber('weight', t.value);
+    if (d.plate === 'bar') { S.bars[sheet.name] = sheet.bar; persist(); }
+    $('#plate-result').innerHTML = plateResult(F.plates(sheet.total, sheet.bar));
+  }
   else if (d.f) { S.active.exercises[+d.i].sets[+d.j][d.f] = t.value; persist(); }
   else if (d.r) {
     const obj = d.i === undefined ? sheet.draft : sheet.draft.exercises[+d.i];
@@ -502,6 +591,7 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.dataset.muscle) { S.muscles[t.dataset.muscle] = t.value; persist(); render(); return; }
   if (t.dataset.type) { S.types[t.dataset.type] = t.value; persist(); render(); return; }
   if (t.id !== 'csv' && t.id !== 'restore') return;
   const file = t.files[0];
@@ -525,6 +615,15 @@ document.addEventListener('change', async e => {
 });
 
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'weigh') {
+    e.preventDefault();
+    const weight = toNumber('weight', new FormData(e.target).get('weight'));
+    if (!weight) return alert('Enter your weight as a number.');
+    const id = C.dayKey(C.formatLocal(new Date()));
+    S.bodyweight = [...S.bodyweight.filter(b => b.id !== id), { id, weight }].sort((a, b) => a.id.localeCompare(b.id));
+    persist(); render();
+    return;
+  }
   if (e.target.id !== 'signin') return;
   e.preventDefault();
   const form = new FormData(e.target);

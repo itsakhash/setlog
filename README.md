@@ -11,6 +11,16 @@ A workout tracker for iPhone. It runs as a home screen web app and works offline
 Import from the home screen app, not Safari: iOS stores their data separately.
 Do not upload your CSV or backups to the repository. A free GitHub Pages site is public.
 
+## Training helpers
+- **Weight suggestions:** shown when every working set last time reached the top of the rep range. Sets under 90% of the top weight are ignored.
+- **Record alerts:** appear when a checked set is your heaviest or best estimated 1RM, and are listed in the summary after Finish.
+- **Sets per muscle:** on Profile. Change an exercise's muscle group under its About tab.
+- **Plates:** on barbell, Smith and plate-loaded exercises. Set the bar weight once per exercise. Smith bars vary, so they start at 0.
+- **Body weight:** on Profile, one entry per day.
+
+If you set up sync before body weight was added, run `supabase/update-1.sql` once in the SQL Editor.
+Update the app on every device before using the new features.
+
 ## Sync between devices (optional)
 1. Create a free project at supabase.com.
 2. **SQL Editor:** paste all of `supabase/setup.sql` and click Run.
@@ -42,8 +52,9 @@ The tests are already in place:
       tests/storage.test.js <- tests src/storage.js and src/presets.js
       tests/offline.test.js <- checks that every file saved for offline use exists
       tests/sync.test.js    <- tests src/sync.js (merging, two devices, sign in)
+      tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates)
 
-If you copy files by hand, create a `tests` folder next to `src` and put all four test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all five test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -54,8 +65,10 @@ If you copy files by hand, create a `tests` folder next to `src` and put all fou
 | `src/presets.js` | Starting templates |
 | `src/storage.js` | Saving and loading |
 | `src/sync.js` | Sign in and sync |
+| `src/features.js` | Suggestions, records, muscles and plates |
 | `src/config.js` | Your Supabase URL and publishable key |
 | `supabase/setup.sql` | Creates the database table and its privacy rules |
+| `supabase/update-1.sql` | One-time change for body weight sync |
 | `styles.css` | Colors and layout |
 | `fonts/` | The Bricolage Grotesque font and its license |
 | `sw.js` | Offline support |

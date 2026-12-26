@@ -1,0 +1,99 @@
+// Pure logic for suggestions, records, muscles and plates. Unit tested.
+import { oneRM, weekIndex, dayKey, guessType } from './core.js';
+
+/** Light sets (under 90% of the top weight) are treated as warm-ups or drop sets. */
+function workingSets(sets) {
+  const done = sets.filter(s => s.reps > 0);
+  const top = Math.max(0, ...done.map(s => s.weight));
+  return done.filter(s => s.weight >= top * 0.9);
+}
+
+/** A heavier weight once every working set reached the top of the rep range. */
+export function suggest(previous, range, type) {
+  const high = Number(String(range).match(/(\d+)\s*$/)?.[1]);
+  if (!high || (type !== 'weight' && type !== 'assisted')) return null;
+  if (type === 'assisted') {
+    const done = previous.filter(s => s.reps > 0);
+    if (!done.length || done.some(s => s.reps < high)) return null;
+    const least = Math.min(...done.map(s => s.weight));
+    return least > 0 ? { weight: Math.max(0, least - 5), reps: high } : null;
+  }
+  const work = workingSets(previous);
+  if (work.length < 2 || work.some(s => s.reps < high)) return null;
+  const top = Math.max(...work.map(s => s.weight));
+  return top > 0 ? { weight: top + (top < 30 ? 2.5 : 5), reps: high } : null;
+}
+
+/** What record a set breaks, compared with earlier sets. No history means no record. */
+export function recordBroken(earlier, set, type) {
+  const done = earlier.filter(s => s.reps > 0);
+  if (!done.length || !(set.reps > 0)) return null;
+  const max = f => Math.max(0, ...done.map(f));
+  if (type === 'bodyweight') return set.reps > max(s => s.reps) ? 'Most reps yet' : null;
+  if (type !== 'weight') return null;
+  if (set.weight > max(s => s.weight)) return 'Heaviest yet';
+  if (oneRM(set.weight, set.reps) > max(s => oneRM(s.weight, s.reps)) + 0.01) return 'Best estimated 1RM';
+  return null;
+}
+
+const setsOf = (workouts, name) => workouts.flatMap(w => w.exercises.filter(e => e.name === name).flatMap(e => e.sets));
+
+/** Summary of a finished workout against the ones before it. */
+export function summarize(earlier, workout, typeOf) {
+  const volumeOf = w => w.exercises.reduce((t, e) => t + (typeOf(e.name) === 'weight' ? e.sets.reduce((v, s) => v + s.weight * s.reps, 0) : 0), 0);
+  const count = w => w.exercises.reduce((n, e) => n + e.sets.length, 0);
+  const last = [...earlier].reverse().find(w => w.name.toLowerCase() === workout.name.toLowerCase());
+  const records = [];
+  for (const name of new Set(workout.exercises.map(e => e.name))) {
+    const before = setsOf(earlier, name), type = typeOf(name);
+    // Report the single best set for each exercise.
+    const score = s => (type === 'bodyweight' ? s.reps : s.weight * 1e6 + oneRM(s.weight, s.reps));
+    const broke = setsOf([workout], name).filter(s => recordBroken(before, s, type)).sort((a, b) => score(b) - score(a))[0];
+    if (broke) records.push({ name, set: broke, label: recordBroken(before, broke, type) });
+  }
+  return {
+    volume: volumeOf(workout), sets: count(workout), duration: workout.duration, records,
+    last: last ? { date: last.date, volume: volumeOf(last), sets: count(last) } : null,
+  };
+}
+
+export const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Other'];
+const RULES = [
+  ['Core', /crunch|plank|sit.?up|leg raise|\bab\b/i],
+  ['Shoulders', /shoulder|overhead press|lateral raise|front raise|reverse fly|face pull/i],
+  ['Legs', /squat|\bleg\b|\bhip\b|lunge|calf|thrust|deadlift|glute/i],
+  ['Arms', /curl|tricep|pushdown|skull/i],
+  ['Chest', /bench|chest|\bfly\b|push.?up|\bdip/i],
+  ['Back', /\brow\b|pulldown|pull.?up|chin.?up|back extension|shrug/i],
+];
+export const guessMuscle = name => RULES.find(([, re]) => re.test(name))?.[0] ?? 'Other';
+
+/** Sets per muscle for this week and the average of the four weeks before. */
+export function weeklySets(workouts, muscleOf, typeOf, today) {
+  const now = weekIndex(dayKey(today));
+  const out = Object.fromEntries(MUSCLES.map(m => [m, { week: 0, average: 0 }]));
+  for (const w of workouts) {
+    const ago = now - weekIndex(dayKey(w.date));
+    if (ago < 0 || ago > 4) continue;
+    for (const e of w.exercises) {
+      if (['cardio', 'timed'].includes(typeOf(e.name))) continue;
+      const row = out[muscleOf(e.name)] ?? out.Other;
+      if (ago === 0) row.week += e.sets.length;
+      else row.average += e.sets.length / 4;
+    }
+  }
+  return out;
+}
+
+export const PLATES = [45, 35, 25, 10, 5, 2.5];
+/** Plates for each side. `left` is weight per side that these plates cannot make. */
+export function plates(total, bar) {
+  let side = (total - bar) / 2;
+  if (!(side >= 0)) return null;
+  const list = [];
+  for (const p of PLATES) while (side >= p - 1e-9) { list.push(p); side -= p; }
+  return { list, left: Math.round(side * 100) / 100 };
+}
+
+export const platesApply = name => /barbell|smith|plate loaded|hack squat|leg press/i.test(name) && guessType(name) === 'weight';
+export const defaultBar = name => (/barbell/i.test(name) ? 45 : 0);

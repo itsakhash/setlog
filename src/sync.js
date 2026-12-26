@@ -19,9 +19,11 @@ export function toItems(state) {
   const add = (kind, id, data) => items.set(keyOf(kind, id), { kind, id, data });
   for (const w of state.workouts) add('workout', w.id, w);
   for (const r of state.routines) add('routine', r.id, r);
-  for (const name of new Set([...state.custom, ...Object.keys(state.types)])) {
-    add('exercise', name, { custom: state.custom.includes(name), type: state.types[name] ?? null });
+  const muscles = state.muscles ?? {}, bars = state.bars ?? {};
+  for (const name of new Set([...state.custom, ...Object.keys(state.types), ...Object.keys(muscles), ...Object.keys(bars)])) {
+    add('exercise', name, { custom: state.custom.includes(name), type: state.types[name] ?? null, muscle: muscles[name], bar: bars[name] });
   }
+  for (const b of state.bodyweight ?? []) add('bodyweight', b.id, b);
   return items;
 }
 
@@ -75,7 +77,12 @@ export function apply(state, pull) {
   for (const { kind, id, data } of pull) {
     if (kind === 'workout') upsert(state.workouts, id, data);
     else if (kind === 'routine') upsert(state.routines, id, data);
-    else {
+    else if (kind === 'bodyweight') upsert(state.bodyweight ??= [], id, data);
+    else if (kind === 'exercise') {
+      delete (state.muscles ??= {})[id];
+      delete (state.bars ??= {})[id];
+      if (data?.muscle) state.muscles[id] = data.muscle;
+      if (data?.bar !== undefined) state.bars[id] = data.bar;
       state.custom = state.custom.filter(n => n !== id);
       delete state.types[id];
       if (data?.custom) state.custom.push(id);
@@ -83,6 +90,7 @@ export function apply(state, pull) {
     }
   }
   state.workouts.sort((a, b) => a.date.localeCompare(b.date));
+  state.bodyweight?.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function createClient({ url, key, store = globalThis.localStorage, fetch = (...a) => globalThis.fetch(...a) }) {
@@ -146,16 +154,26 @@ export function createClient({ url, key, store = globalThis.localStorage, fetch 
     if (deletes > 10 && !confirmDeletes(deletes)) throw new Error('Sync stopped. Nothing was deleted.');
     apply(state, result.pull);
     save(state);
-    if (result.push.length) {
-      const now = new Date().toISOString();
-      for (let i = 0; i < result.push.length; i += 200) {
+    const now = new Date().toISOString();
+    const send = async list => {
+      for (let i = 0; i < list.length; i += 200) {
         await call('/rest/v1/items?on_conflict=user_id,kind,id', {
           method: 'POST', token: t, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: result.push.slice(i, i + 200).map(x => ({ user_id: meta.session.user, ...x, deleted: !!x.deleted, updated_at: now })),
+          body: list.slice(i, i + 200).map(x => ({ user_id: meta.session.user, ...x, deleted: !!x.deleted, updated_at: now })),
         });
       }
+    };
+    await send(result.push.filter(x => x.kind !== 'bodyweight'));
+    const weights = result.push.filter(x => x.kind === 'bodyweight');
+    let failed = null;
+    try {
+      await send(weights);
+    } catch (err) {
+      failed = new Error('Body weight needs supabase/update-1.sql run once. Everything else synced.', { cause: err });
+      for (const x of weights) delete result.base[keyOf(x.kind, x.id)];
     }
     if (read().session) write({ ...read(), base: result.base, at: Date.now() });
+    if (failed) throw failed;
     return { pulled: result.pull.length, pushed: result.push.length };
   }
 

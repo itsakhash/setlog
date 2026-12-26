@@ -108,3 +108,26 @@ test('a large delete needs a yes', async () => {
 test('a wrong password is reported', async () => {
   await assert.rejects(device(server().fetch).signIn('a@b.c', 'wrong'), /Invalid login/);
 });
+
+test('body weight and exercise settings sync', async () => {
+  const s = server(), a = device(s.fetch), b = device(s.fetch);
+  await a.signIn('a@b.c', 'pw');
+  await b.signIn('a@b.c', 'pw');
+  const one = { ...state(), muscles: { Sled: 'Legs' }, bars: { Sled: 0 }, bodyweight: [{ id: '2026-01-02', weight: 170 }] };
+  const two = { ...state(), muscles: {}, bars: {}, bodyweight: [] };
+  await a.sync(one, opts);
+  await b.sync(two, opts);
+  assert.deepEqual([two.muscles.Sled, two.bars.Sled, two.bodyweight[0].weight], ['Legs', 0, 170]);
+});
+
+test('a database without the body weight update still syncs the rest', async () => {
+  const s = server();
+  const strict = (url, o) => (o.method === 'POST' && url.includes('/rest/') && o.body.includes('"bodyweight"')
+    ? Promise.resolve({ ok: false, status: 400, text: async () => '{"message":"check constraint"}' }) : s.fetch(url, o));
+  const a = device(strict);
+  await a.signIn('a@b.c', 'pw');
+  const one = { ...state([w('1')]), bodyweight: [{ id: '2026-01-02', weight: 170 }] };
+  await assert.rejects(a.sync(one, opts), /update-1/);
+  assert.equal(s.rows.size, 1);
+  assert.equal(one.bodyweight.length, 1);
+});

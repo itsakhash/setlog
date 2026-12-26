@@ -168,7 +168,7 @@ export function formatLocal(d) {
 }
 
 // Weeks start Monday. UTC math on the calendar date avoids daylight saving errors.
-function weekIndex(key) {
+export function weekIndex(key) {
   const [y, m, d] = key.split('-').map(Number);
   const day = Date.UTC(y, m - 1, d) / 86400000; // day 0 was a Thursday
   return Math.floor((day + 3) / 7);
