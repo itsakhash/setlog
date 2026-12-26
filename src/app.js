@@ -1,5 +1,7 @@
 import * as C from './core.js';
-import { load, save, erase, validate } from './storage.js';
+import { load, save, erase, validate, fresh } from './storage.js';
+import * as Sync from './sync.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let S = load();
 let tab = 'start';
@@ -10,9 +12,65 @@ let month = new Date(), query = '';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const persist = () => {
+const store = () => {
   try { save(S); } catch { alert('Could not save: phone storage is full. Export a backup from Profile.'); }
 };
+const persist = () => { store(); queueSync(); };
+
+/* ---------- sync ---------- */
+const cloud = SUPABASE_URL && SUPABASE_KEY ? Sync.createClient({ url: SUPABASE_URL, key: SUPABASE_KEY }) : null;
+let syncNote = '', syncTimer = null;
+
+function queueSync(delay = 3000) {
+  if (!cloud?.session()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, delay);
+}
+
+async function syncNow() {
+  if (!cloud?.session()) return;
+  const defaults = fresh().routines.map(r => [`routine|${r.id}`, Sync.canonical(r)]);
+  let changed = false;
+  syncNote = 'Syncing…';
+  showSync();
+  try {
+    const result = await cloud.sync(S, {
+      save: store,
+      untouched: new Map(defaults),
+      confirmDeletes: n => confirm(`Sync is about to delete ${n} items from your account. Continue?`),
+    });
+    changed = result.pulled > 0;
+    syncNote = '';
+  } catch (err) {
+    syncNote = navigator.onLine ? `Not synced: ${err.message}` : 'Offline. Changes will sync later.';
+  }
+  // Never redraw under an open screen: someone may be typing in it.
+  if (changed && !sheet) render(); else showSync();
+}
+
+function syncStatus() {
+  if (syncNote) return syncNote;
+  const at = cloud.lastSync();
+  return at ? `Last synced ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet';
+}
+function showSync() {
+  const el = $('#sync-status');
+  if (el) el.textContent = syncStatus();
+}
+
+function account() {
+  if (!cloud) return '';
+  const session = cloud.session();
+  if (!session) return `<h3>Account</h3>
+    <form id="signin">
+      <label>Email<input name="email" type="email" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="wide primary">Sign in and sync</button>
+    </form>
+    <p id="sync-status">${esc(syncNote)}</p>`;
+  return `<h3>Account</h3><p>${esc(session.email)}</p><p id="sync-status">${esc(syncStatus())}</p>
+    ${btn('sync', 'Sync now', 'wide')}${btn('sign-out', 'Sign out', 'wide')}`;
+}
 const clock = s => {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, '0');
@@ -92,12 +150,13 @@ function profileTab() {
   return `<h1>Profile</h1>
     <div class="stats"><div><b>${S.workouts.length}</b>workouts</div><div><b>${s.current}</b>week streak</div><div><b>${s.best}</b>best streak</div></div>
     ${calendar()}
+    ${account()}
     <h3>Your data</h3>
     <label class="wide button">Import Strong CSV<input type="file" id="csv" accept=".csv,text/csv" hidden></label>
     ${btn('export', 'Export backup', 'wide')}
     <label class="wide button">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label>
     ${btn('erase', 'Erase all data', 'wide red')}
-    <p class="dim">Everything is stored only on this device. Export a backup now and then.</p>`;
+    <p class="dim">${cloud?.session() ? 'Saved on this device and synced to your account.' : 'Everything is stored only on this device.'} Export a backup now and then.</p>`;
 }
 
 function exercisesTab() {
@@ -246,6 +305,9 @@ function render() {
   const top = box.scrollTop, sameKind = box.dataset.kind === sheet?.kind;
   box.hidden = !sheet;
   box.dataset.kind = sheet?.kind ?? '';
+  const gone = (sheet?.kind === 'preview' && !S.routines.some(r => r.id === sheet.id))
+    || (sheet?.kind === 'workoutView' && !S.workouts.some(w => w.id === sheet.id));
+  if (gone) return closeAll();
   box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet }[sheet.kind]() : '';
   box.scrollTop = sameKind ? top : 0;
   document.querySelectorAll('footer button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
@@ -411,6 +473,8 @@ const actions = {
     persist(); tab = 'start'; closeAll();
   },
   month: d => { month = new Date(month.getFullYear(), month.getMonth() + +d.step, 1); render(); },
+  sync: () => syncNow(),
+  'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; render(); } },
   export: async () => {
     const file = new File([JSON.stringify(S)], `setlog-backup-${C.dayKey(C.formatLocal(new Date()))}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
@@ -418,7 +482,7 @@ const actions = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  erase: () => { if (confirm('Erase every workout and template on this device? This cannot be undone.')) { erase(); S = load(); restEnd = 0; closeAll(); } },
+  erase: () => { if (confirm('Erase every workout and template on this device? Anything already synced stays in your account.')) { cloud?.signOut(); cloud?.forget(); erase(); S = load(); restEnd = 0; closeAll(); } },
 };
 
 document.addEventListener('click', e => {
@@ -452,12 +516,35 @@ document.addEventListener('change', async e => {
       const data = validate(JSON.parse(text));
       if (!confirm('Replace everything on this device with this backup?')) return;
       S = data;
+      cloud?.forget();
     }
     persist(); render();
   } catch (err) {
     alert('Could not read that file: ' + err.message);
   }
 });
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'signin') return;
+  e.preventDefault();
+  const form = new FormData(e.target);
+  syncNote = 'Signing in…';
+  showSync();
+  try {
+    await cloud.signIn(form.get('email').trim(), form.get('password'));
+  } catch (err) {
+    syncNote = `Could not sign in: ${err.message}`;
+    return showSync();
+  }
+  syncNote = '';
+  render();
+  await syncNow();
+  render();
+});
+
+window.addEventListener('online', () => queueSync(0));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') queueSync(0); });
+queueSync(0);
 
 setInterval(tick, 250);
 render();

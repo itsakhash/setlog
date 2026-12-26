@@ -1,7 +1,7 @@
 import { MY_ROUTINES, PRESETS } from './presets.js';
 
 const KEY = 'setlog.v1';
-const fresh = () => ({ workouts: [], routines: structuredClone([...MY_ROUTINES, ...PRESETS]), types: {}, custom: [], active: null });
+export const fresh = () => ({ workouts: [], routines: structuredClone([...MY_ROUTINES, ...PRESETS]), types: {}, custom: [], active: null });
 
 /** Throws if the data is not a Setlog backup. */
 export function validate(data) {
@@ -16,6 +16,7 @@ export function load(store = globalThis.localStorage) {
     return validate(JSON.parse(raw));
   } catch {
     store.setItem(KEY + '.damaged', raw); // keep it rather than overwrite it
+    store.removeItem('setlog.sync'); // or sync would delete everything in the cloud
     return fresh();
   }
 }

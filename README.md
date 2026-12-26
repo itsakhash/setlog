@@ -1,6 +1,6 @@
 # Setlog
 
-A workout tracker for iPhone. It runs as a home screen web app, works offline, and keeps all data on the phone.
+A workout tracker for iPhone. It runs as a home screen web app and works offline. Data is saved on the device, and can sync between devices with a free Supabase account.
 
 ## Put it on your iPhone
 1. Create a GitHub repository and upload the **contents** of this folder (`index.html` at the top level).
@@ -10,6 +10,21 @@ A workout tracker for iPhone. It runs as a home screen web app, works offline, a
 
 Import from the home screen app, not Safari: iOS stores their data separately.
 Do not upload your CSV or backups to the repository. A free GitHub Pages site is public.
+
+## Sync between devices (optional)
+1. Create a free project at supabase.com.
+2. **SQL Editor:** paste all of `supabase/setup.sql` and click Run.
+3. **Authentication > Users > Add user > Create new user:** enter your email and a new password, with Auto Confirm User on.
+4. **Authentication > Sign In / Providers:** turn off "Allow new users to sign up".
+5. Copy the **Project URL** and **publishable key** into `src/config.js`, then commit and push.
+6. In Setlog: Profile > sign in. Sign in first on the device that has your data.
+
+The URL and publishable key are safe to publish. Never put a secret or `service_role` key in the project.
+
+How it syncs: when you open the app, a few seconds after a change, when you come back online, or with Sync now.
+If two devices change the same item before syncing, the one that syncs last wins. A workout in progress stays on its device.
+Signing out, erasing or restoring a backup never deletes anything from your account.
+A free Supabase project pauses after a week of low use. Resume it in the dashboard; the app keeps working meanwhile.
 
 ## Run on your computer
     npm start        # then open http://localhost:8000
@@ -26,8 +41,9 @@ The tests are already in place:
       tests/core.test.js    <- tests src/core.js (import, records, streaks)
       tests/storage.test.js <- tests src/storage.js and src/presets.js
       tests/offline.test.js <- checks that every file saved for offline use exists
+      tests/sync.test.js    <- tests src/sync.js (merging, two devices, sign in)
 
-If you copy files by hand, create a `tests` folder next to `src` and put all three test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all four test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -37,6 +53,9 @@ If you copy files by hand, create a `tests` folder next to `src` and put all thr
 | `src/app.js` | Screens and buttons |
 | `src/presets.js` | Starting templates |
 | `src/storage.js` | Saving and loading |
+| `src/sync.js` | Sign in and sync |
+| `src/config.js` | Your Supabase URL and publishable key |
+| `supabase/setup.sql` | Creates the database table and its privacy rules |
 | `styles.css` | Colors and layout |
 | `fonts/` | The Bricolage Grotesque font and its license |
 | `sw.js` | Offline support |
