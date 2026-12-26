@@ -25,8 +25,9 @@ The tests are already in place:
       package.json          <- "npm test" runs node --test
       tests/core.test.js    <- tests src/core.js (import, records, streaks)
       tests/storage.test.js <- tests src/storage.js and src/presets.js
+      tests/offline.test.js <- checks that every file saved for offline use exists
 
-If you copy files by hand, create a `tests` folder next to `src` and put both test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all three test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -37,11 +38,12 @@ If you copy files by hand, create a `tests` folder next to `src` and put both te
 | `src/presets.js` | Starting templates |
 | `src/storage.js` | Saving and loading |
 | `styles.css` | Colors and layout |
+| `fonts/` | The Bricolage Grotesque font and its license |
 | `sw.js` | Offline support |
 
 ## Using it
-- **Edit a template:** tap ••• on its card. Change exercises, order, sets, reps, rest and notes.
-- **Log:** tap a template, then Start Workout, then ✓ each set. A blank set copies the previous numbers. Tap a set number to delete it.
+- **Edit a template:** tap it, then Edit. Change exercises, order, sets, reps, rest and notes.
+- **Log:** tap a template, then Start Workout, then ✓ each set. Use Next and Previous to move between exercises. A blank set copies the previous numbers. Tap a set number to delete it.
 - **Records and charts:** tap an exercise name.
 - **Cardio and sports:** time is in minutes (or m:ss), distance in miles.
 - **Back up:** Profile > Export backup. Deleting the home screen app deletes its data.

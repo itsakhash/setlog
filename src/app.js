@@ -5,7 +5,7 @@ let S = load();
 let tab = 'start';
 let sheet = null; // {kind:'workout'|'editor'|'exercise'|'picker'|'workoutView', ...}
 const stack = [];
-let restEnd = 0, restTotal = 0, audio = null;
+let restEnd = 0, audio = null;
 let month = new Date(), query = '';
 
 const $ = s => document.querySelector(s);
@@ -18,6 +18,7 @@ const clock = s => {
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
+const shortDate = d => new Date(d.replace(' ', 'T')).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const niceDate = d => new Date(d.replace(' ', 'T')).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const num = n => Math.round(n * 100) / 100;
 
@@ -40,23 +41,28 @@ function setText(type, s) {
 const btn = (act, label, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 
 /* ---------- tabs ---------- */
-function card(r) {
-  const stats = C.routineStats(S.workouts, r.name);
-  return `<div class="card" data-act="preview" data-id="${esc(r.id)}">
-    <div class="row"><b>${esc(r.name)}</b>${btn('edit', '•••', 'pill', `data-id="${esc(r.id)}" aria-label="Edit ${esc(r.name)}"`)}</div>
-    <p>${esc(r.exercises.map(e => e.name).join(', ') || 'No exercises yet')}</p>
-    ${stats.last ? `<small>🕘 ${niceDate(stats.last)}</small>` : ''}
-  </div>`;
+function row(r, color) {
+  const last = C.routineStats(S.workouts, r.name).last;
+  const n = r.exercises.length;
+  return `<button class="li" data-act="preview" data-id="${esc(r.id)}">
+    <span><h2>${esc(r.name)}</h2><p>${n} exercise${n === 1 ? '' : 's'}${last ? `, last done ${shortDate(last)}` : ''}</p></span>
+    <i class="go ${color}">›</i></button>`;
 }
 
 function startTab() {
-  const group = (g, title) => {
-    const list = S.routines.filter(r => r.group === g);
-    return `<h3>${title} (${list.length})</h3><div class="grid">${list.map(card).join('')}</div>`;
-  };
-  return `<div class="row"><h1>Templates</h1>${btn('new-routine', '+ Template', 'pill')}</div>
-    ${S.active ? btn('resume', `Resume ${esc(S.active.name)}`, 'wide green') : btn('empty', 'Start an empty workout', 'wide')}
-    ${group('mine', 'My Templates')}${group('preset', 'Preset Templates')}`;
+  const mine = S.routines.filter(r => r.group === 'mine');
+  const presets = S.routines.filter(r => r.group === 'preset').length;
+  return `<h1>Workout</h1>
+    <div class="nums"><div><b>${S.workouts.length}</b>workouts logged</div><div><b>${C.weekStreaks(S.workouts).best}</b>best week streak</div></div>
+    ${S.active ? btn('resume', `Resume ${esc(S.active.name)}`, 'wide primary') : ''}
+    ${mine.map((r, i) => row(r, `c${i % 3}`)).join('')}
+    <button class="li" data-act="presets"><span><h2>Presets</h2><p>${presets} more routines</p></span><i class="go plain">›</i></button>
+    <div class="row">${btn('new-routine', 'New template', 'text')}${S.active ? '' : btn('empty', 'Start empty workout', 'text')}</div>`;
+}
+
+function presetsSheet() {
+  return `<header>${btn('close', 'Back', 'text')}<b>Presets</b><span></span></header>
+    ${S.routines.filter(r => r.group === 'preset').map(r => row(r, 'plain')).join('')}`;
 }
 
 function historyTab() {
@@ -78,7 +84,7 @@ function calendar() {
     const key = C.dayKey(C.formatLocal(new Date(y, m, d, 12)));
     cells += `<i class="${done.has(key) ? 'on' : ''}">${d}</i>`;
   }
-  return `<div class="row">${btn('month', '‹', 'pill', 'data-step="-1"')}<b>${month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>${btn('month', '›', 'pill', 'data-step="1"')}</div><div class="cal">${cells}</div>`;
+  return `<div class="row">${btn('month', '‹', 'text', 'data-step="-1"')}<b>${month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>${btn('month', '›', 'text', 'data-step="1"')}</div><div class="cal">${cells}</div>`;
 }
 
 function profileTab() {
@@ -95,7 +101,7 @@ function profileTab() {
 }
 
 function exercisesTab() {
-  return `<div class="row"><h1>Exercises</h1>${btn('new-exercise', '+ New', 'pill')}</div>
+  return `<div class="row"><h1>Exercises</h1>${btn('new-exercise', '+ New', 'text')}</div>
     <input id="search" type="search" placeholder="Search" value="${esc(query)}">
     <div id="list">${exerciseList('exercise')}</div>`;
 }
@@ -106,45 +112,53 @@ function exerciseList(act) {
 }
 
 /* ---------- sheets ---------- */
+// "Incline Bench Press (Smith Machine)" shows as a title plus its equipment.
+const splitName = name => name.match(/^(.*?) \((.*)\)$/)?.slice(1) ?? [name, ''];
+const currentIndex = () => Math.max(0, Math.min(S.active.current ?? 0, S.active.exercises.length - 1));
+
+function exerciseBlock(i) {
+  const a = S.active, ex = a.exercises[i], type = typeOf(ex.name), fields = C.FIELDS[type];
+  const prev = C.previousSets(S.workouts, ex.name, occurrence(a.exercises, i));
+  const [title, gear] = splitName(ex.name);
+  const about = [gear, ex.reps ? `${ex.reps} reps` : '', ex.note, `${clock(ex.rest)} rest`].filter(Boolean).join(', ');
+  const cols = `grid-template-columns:34px 1fr ${fields.map(() => '66px').join(' ')} 42px`;
+  const rows = ex.sets.map((set, j) => `
+    <div class="set ${set.done ? 'done' : ''}" style="${cols}">
+      ${btn('del-set', j + 1, 'num', `data-i="${i}" data-j="${j}" aria-label="Delete set ${j + 1}"`)}
+      <span class="prev">${setText(type, prev[j])}</span>
+      ${fields.map(f => `<input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${f}" aria-label="${f} set ${j + 1}" value="${esc(set[f] ?? '')}">`).join('')}
+      ${btn('check', '✓', 'check', `data-i="${i}" data-j="${j}" aria-label="Complete set ${j + 1}"`)}
+    </div>`).join('');
+  const jump = (j, label) => (a.exercises[j] ? btn('step', `<small>${label}</small>${esc(a.exercises[j].name)}`, 'jump', `data-i="${j}"`) : '');
+  return `${btn('exercise', `<h1>${esc(title)}</h1>`, 'title', `data-name="${esc(ex.name)}"`)}
+    <p>${esc(about)}</p>
+    <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${C.TYPES[type].map(t => `<span>${t}</span>`).join('')}<span></span></div>
+    ${rows}
+    ${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}
+    <nav class="jumps">${jump(i + 1, `Next, ${i + 2} of ${a.exercises.length}`)}${jump(i - 1, 'Previous')}</nav>`;
+}
+
 function workoutSheet() {
-  const a = S.active;
-  const blocks = a.exercises.map((ex, i) => {
-    const type = typeOf(ex.name), fields = C.FIELDS[type];
-    const prev = C.previousSets(S.workouts, ex.name, occurrence(a.exercises, i));
-    const cols = `grid-template-columns:36px 1fr ${fields.map(() => '68px').join(' ')} 40px`;
-    const rows = ex.sets.map((set, j) => `
-      <div class="set ${set.done ? 'done' : ''}" style="${cols}">
-        ${btn('del-set', j + 1, 'box', `data-i="${i}" data-j="${j}" aria-label="Delete set ${j + 1}"`)}
-        <span class="dim">${setText(type, prev[j])}</span>
-        ${fields.map(f => `<input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${f}" aria-label="${f} set ${j + 1}" value="${esc(set[f] ?? '')}">`).join('')}
-        ${btn('check', '✓', 'box check', `data-i="${i}" data-j="${j}" aria-label="Complete set ${j + 1}"`)}
-      </div>
-      <div class="rest">${clock(ex.rest)}</div>`).join('');
-    return `<section>
-      <div class="row">${btn('exercise', esc(ex.name), 'link', `data-name="${esc(ex.name)}"`)}${btn('remove-active', '✕', 'pill', `data-i="${i}" aria-label="Remove ${esc(ex.name)}"`)}</div>
-      <p class="dim">${ex.reps ? esc(ex.reps) + ' reps' : ''} ${esc(ex.note)}</p>
-      <div class="set head" style="${cols}"><span>Set</span><span>Previous</span>${C.TYPES[type].map(t => `<span>${t}</span>`).join('')}<span>✓</span></div>
-      ${rows}
-      ${btn('add-set', `+ Add Set (${clock(ex.rest)})`, 'wide', `data-i="${i}"`)}
-    </section>`;
-  }).join('');
-  return `<header>${btn('close', '⌄', 'pill', 'aria-label="Minimize"')}<span id="elapsed">${clock((Date.now() - a.startedAt) / 1000)}</span>${btn('finish', 'Finish', 'pill green')}</header>
-    <h1>${esc(a.name)}</h1><p class="dim">${niceDate(a.date)}</p>
-    ${blocks}
-    ${btn('pick', '+ Add exercise', 'wide', 'data-target="active"')}
-    ${btn('cancel', 'Cancel workout', 'wide red')}`;
+  const a = S.active, i = currentIndex();
+  return `<header>${btn('close', `${esc(a.name)}, <span id="elapsed">${clock((Date.now() - a.startedAt) / 1000)}</span>`, 'minimize', 'aria-label="Minimize workout"')}${btn('finish', 'Finish', 'text')}</header>
+    ${a.exercises.length ? exerciseBlock(i) : '<p>No exercises yet.</p>'}
+    <div class="more">
+      ${btn('pick', 'Add exercise', 'text', 'data-target="active"')}
+      ${a.exercises.length ? btn('remove-active', 'Remove this exercise', 'text quiet', `data-i="${i}"`) : ''}
+      ${btn('cancel', 'Cancel workout', 'text red')}
+    </div>`;
 }
 
 function editorSheet() {
   const r = sheet.draft, st = C.routineStats(S.workouts, r.name);
-  return `<header>${btn('close', 'Cancel', 'pill')}<b>Edit template</b>${btn('save-routine', 'Save', 'pill green')}</header>
+  return `<header>${btn('close', 'Cancel', 'text')}<b>Edit template</b>${btn('save-routine', 'Save', 'text')}</header>
     <label>Name<input data-r="name" value="${esc(r.name)}"></label>
     ${st.count ? `<div class="stats"><div><b>${st.count}</b>times done</div><div><b>${Math.round(st.bestVolume).toLocaleString()}</b>best volume (lb)</div><div><b>${st.mostSets}</b>most sets</div></div>` : ''}
     ${r.exercises.map((e, i) => `<section class="card">
       <div class="row"><b>${esc(e.name)}</b><span>
-        ${btn('move', '↑', 'pill', `data-i="${i}" data-step="-1" aria-label="Move up"`)}
-        ${btn('move', '↓', 'pill', `data-i="${i}" data-step="1" aria-label="Move down"`)}
-        ${btn('remove-routine-ex', '✕', 'pill', `data-i="${i}" aria-label="Remove"`)}</span></div>
+        ${btn('move', '↑', 'text', `data-i="${i}" data-step="-1" aria-label="Move up"`)}
+        ${btn('move', '↓', 'text', `data-i="${i}" data-step="1" aria-label="Move down"`)}
+        ${btn('remove-routine-ex', '✕', 'text', `data-i="${i}" aria-label="Remove"`)}</span></div>
       <div class="three">
         <label>Sets<input inputmode="numeric" data-i="${i}" data-r="sets" value="${esc(e.sets)}"></label>
         <label>Reps<input data-i="${i}" data-r="reps" value="${esc(e.reps)}"></label>
@@ -158,17 +172,19 @@ function editorSheet() {
 }
 
 function pickerSheet() {
-  return `<header>${btn('close', 'Back', 'pill')}<b>Add exercise</b>${btn('new-exercise', '+ New', 'pill')}</header>
+  return `<header>${btn('close', 'Back', 'text')}<b>Add exercise</b>${btn('new-exercise', '+ New', 'text')}</header>
     <input id="search" type="search" placeholder="Search" value="${esc(query)}">
     <div id="list">${exerciseList('choose')}</div>`;
 }
 
 function chart(points, label) {
-  if (points.length < 2) return `<p class="dim">${label}: log this twice to see a chart.</p>`;
+  if (points.length < 2) return `<p>${label}: log this twice to see a chart.</p>`;
   const max = Math.max(...points.map(p => p.v)), min = Math.min(...points.map(p => p.v));
-  const xy = points.map((p, i) => `${(10 + i * 300 / (points.length - 1)).toFixed(1)},${(110 - (p.v - min) / (max - min || 1) * 100).toFixed(1)}`).join(' ');
-  return `<h3>${label}</h3><svg viewBox="0 0 320 120" role="img" aria-label="${label}"><polyline points="${xy}"/></svg>
-    <div class="row dim"><small>${niceDate(points[0].date)}</small><small>low ${num(min)} · high ${num(max)}</small><small>${niceDate(points.at(-1).date)}</small></div>`;
+  const at = points.map((p, i) => [10 + i * 300 / (points.length - 1), 110 - (p.v - min) / (max - min || 1) * 100]);
+  const line = at.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+  const [x, y] = at.at(-1);
+  return `<h3>${label}</h3><svg viewBox="0 0 320 120" role="img" aria-label="${label}"><polygon points="10,118 ${line} 310,118"/><polyline points="${line}"/><circle cx="${x}" cy="${y}" r="4.5"/></svg>
+    <div class="row"><small>${niceDate(points[0].date)}</small><small>low ${Math.round(min)}, high ${Math.round(max)}</small><small>${niceDate(points.at(-1).date)}</small></div>`;
 }
 
 function exerciseSheet() {
@@ -191,22 +207,23 @@ function exerciseSheet() {
     const line = (label, value) => `<div class="row rec"><b>${label}</b><span>${value}</span></div>`;
     const dated = s => (s ? `${setText(type, s)}<small>${niceDate(s.date)}</small>` : '—');
     if (type === 'weight') {
-      body = line('1RM (estimated)', r.oneRM ? `${Math.round(r.oneRM)} lb` : '—') +
-        line('Max Weight', dated(r.maxWeight)) +
-        line('Max Volume', r.maxVolume ? `${num(r.maxVolume.weight * r.maxVolume.reps)} lb` : '—') +
-        `<table><tr><th>Reps</th><th>Best performance</th><th>Predicted</th></tr>${r.byReps.map(x => `<tr><td>${x.reps}</td><td>${dated(x.set)}</td><td>${Math.round(x.predicted)} lb</td></tr>`).join('')}</table>`;
+      body = `<div class="big">${r.oneRM ? Math.round(r.oneRM) : '—'}</div><p>lb estimated one-rep max</p>` +
+        chart(series(s => C.oneRM(s.weight, s.reps)), 'Progress') +
+        line('Heaviest set', dated(r.maxWeight)) +
+        line('Most volume in a set', r.maxVolume ? `${num(r.maxVolume.weight * r.maxVolume.reps).toLocaleString()} lb` : '—') +
+        r.byReps.map(x => line(`Best ${x.reps} rep${x.reps === 1 ? '' : 's'}<small>predicted ${Math.round(x.predicted)} lb</small>`, dated(x.set))).join('');
     } else {
       const labels = { maxReps: 'Most reps', longest: 'Longest distance', longestTime: 'Longest time', bestPace: 'Best pace', leastAssist: 'Least assistance' };
       body = Object.entries(r).map(([k, s]) => line(labels[k], dated(s))).join('');
     }
   }
-  return `<header>${btn('close', '✕', 'pill', 'aria-label="Close"')}<b>${esc(name)}</b><span></span></header>
+  return `<header>${btn('close', 'Back', 'text')}<span></span></header><h2>${esc(name)}</h2>
     <nav class="seg">${['About', 'History', 'Charts', 'Records'].map(v => btn('view-tab', v, v === view ? 'sel' : '', `data-view="${v}"`)).join('')}</nav>${body}`;
 }
 
 function workoutViewSheet() {
   const w = S.workouts.find(x => x.id === sheet.id);
-  return `<header>${btn('close', '✕', 'pill', 'aria-label="Close"')}<b>${esc(w.name)}</b><span></span></header>
+  return `<header>${btn('close', '✕', 'text', 'aria-label="Close"')}<b>${esc(w.name)}</b><span></span></header>
     <p class="dim">${niceDate(w.date)} · ${clock(w.duration)}</p>
     ${w.exercises.map(e => `<div class="card">${btn('exercise', esc(e.name), 'link', `data-name="${esc(e.name)}"`)}<p>${e.sets.map(s => setText(typeOf(e.name), s)).join('<br>')}</p></div>`).join('')}
     ${btn('save-as-routine', 'Save as template', 'wide')}
@@ -216,9 +233,9 @@ function workoutViewSheet() {
 function previewSheet() {
   const r = S.routines.find(x => x.id === sheet.id);
   const last = C.routineStats(S.workouts, r.name).last;
-  return `<header>${btn('close', '✕', 'pill', 'aria-label="Close"')}<b>${esc(r.name)}</b>${btn('edit', 'Edit', 'pill', `data-id="${esc(r.id)}"`)}</header>
+  return `<header>${btn('close', '✕', 'text', 'aria-label="Close"')}<b>${esc(r.name)}</b>${btn('edit', 'Edit', 'text', `data-id="${esc(r.id)}"`)}</header>
     ${last ? `<p>Last Performed: ${niceDate(last)}</p>` : ''}
-    ${r.exercises.map(e => `<div class="row plan"><b>${esc(e.sets)} × ${esc(e.name)}</b>${btn('exercise', '?', 'pill', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
+    ${r.exercises.map(e => `<div class="row plan"><b>${esc(e.sets)} × ${esc(e.name)}</b>${btn('exercise', '?', 'text', `data-name="${esc(e.name)}" aria-label="About ${esc(e.name)}"`)}</div>`).join('')}
     ${btn('start', 'Start Workout', 'wide primary', `data-id="${esc(r.id)}"`)}`;
 }
 
@@ -229,7 +246,7 @@ function render() {
   const top = box.scrollTop, sameKind = box.dataset.kind === sheet?.kind;
   box.hidden = !sheet;
   box.dataset.kind = sheet?.kind ?? '';
-  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet }[sheet.kind]() : '';
+  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet }[sheet.kind]() : '';
   box.scrollTop = sameKind ? top : 0;
   document.querySelectorAll('footer button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
   tick();
@@ -297,11 +314,11 @@ function finish() {
   persist();
   tab = 'history';
   closeAll();
+  window.scrollTo(0, 0);
 }
 
 /* ---------- rest timer ---------- */
 function startRest(seconds) {
-  restTotal = seconds;
   restEnd = seconds ? Date.now() + seconds * 1000 : 0;
   // iPhone only allows sound that was set up during a tap.
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -327,15 +344,16 @@ function tick() {
   if (restEnd) {
     const left = (restEnd - Date.now()) / 1000;
     $('#left').textContent = clock(Math.ceil(left));
-    $('#timer progress').value = left / restTotal;
   }
 }
 
 /* ---------- events ---------- */
 const actions = {
-  tab: d => { tab = d.tab; query = ''; closeAll(); },
+  tab: d => { tab = d.tab; query = ''; closeAll(); window.scrollTo(0, 0); },
   close,
   preview: d => open({ kind: 'preview', id: d.id }),
+  presets: () => open({ kind: 'presets' }),
+  step: d => { S.active.current = +d.i; persist(); render(); $('#sheet').scrollTop = 0; },
   start: d => { stack.length = 0; sheet = null; startWorkout(S.routines.find(r => r.id === d.id)); },
   empty: () => startWorkout(null),
   resume: () => open({ kind: 'workout' }),
@@ -362,7 +380,7 @@ const actions = {
     const ex = { name: d.name, reps: '', note: '', rest: 120 };
     sheet = stack.pop();
     if (target === 'routine') sheet.draft.exercises.push({ ...ex, sets: 3 });
-    else { S.active.exercises.push({ ...ex, sets: newSets(3) }); persist(); }
+    else { S.active.exercises.push({ ...ex, sets: newSets(3) }); S.active.current = S.active.exercises.length - 1; persist(); }
     query = ''; render();
   },
   'new-exercise': () => {
@@ -381,7 +399,7 @@ const actions = {
   check: d => { check(+d.i, +d.j); persist(); render(); },
   finish,
   cancel: () => { if (confirm('Cancel this workout? Nothing will be saved.')) { S.active = null; restEnd = 0; persist(); closeAll(); } },
-  'add-rest': d => { if (restEnd) { restEnd += +d.s * 1000; restTotal = Math.max(restTotal, (restEnd - Date.now()) / 1000); tick(); } },
+  'add-rest': d => { if (restEnd) { restEnd += +d.s * 1000; tick(); } },
   'skip-rest': () => { restEnd = 0; tick(); },
   exercise: d => open({ kind: 'exercise', name: d.name, view: 'Records' }),
   'view-tab': d => { sheet.view = d.view; render(); },
