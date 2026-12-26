@@ -1,27 +1,33 @@
 // Pure logic for suggestions, records, muscles and plates. Unit tested.
 import { oneRM, weekIndex, dayKey, guessType } from './core.js';
 
-/** Light sets (under 90% of the top weight) are treated as warm-ups or drop sets. */
-function workingSets(sets) {
-  const done = sets.filter(s => s.reps > 0);
-  const top = Math.max(0, ...done.map(s => s.weight));
-  return done.filter(s => s.weight >= top * 0.9);
+const topOf = range => Number(String(range ?? '').match(/(\d+)\s*$/)?.[1]) || 0;
+
+/**
+ * What to try next, only when every planned set reached the goal last time.
+ * kind: 'weight', 'assisted', 'bodyweight' or 'hold'. Cardio gets no suggestion.
+ */
+export function suggest(previous, { kind, reps, seconds, planned = 1 }) {
+  if (!previous.length || previous.length < planned) return null;
+  const least = field => Math.min(...previous.map(s => s[field] || 0));
+  if (kind === 'hold') {
+    const goal = Number(seconds) || 0;
+    return goal && least('seconds') >= goal ? { seconds: least('seconds') + 5, goal } : null;
+  }
+  const goal = topOf(reps);
+  if (!goal || least('reps') < goal) return null;
+  if (kind === 'bodyweight') return { reps: least('reps') + 2, goal };
+  // Every set has to be at the same weight.
+  const weight = previous[0].weight;
+  if (previous.some(s => s.weight !== weight) || !(weight > 0)) return null;
+  if (kind === 'weight') return { weight: weight + 5, goal, from: weight };
+  return kind === 'assisted' ? { weight: Math.max(0, weight - 5), goal, from: weight } : null;
 }
 
-/** A heavier weight once every working set reached the top of the rep range. */
-export function suggest(previous, range, type) {
-  const high = Number(String(range).match(/(\d+)\s*$/)?.[1]);
-  if (!high || (type !== 'weight' && type !== 'assisted')) return null;
-  if (type === 'assisted') {
-    const done = previous.filter(s => s.reps > 0);
-    if (!done.length || done.some(s => s.reps < high)) return null;
-    const least = Math.min(...done.map(s => s.weight));
-    return least > 0 ? { weight: Math.max(0, least - 5), reps: high } : null;
-  }
-  const work = workingSets(previous);
-  if (work.length < 2 || work.some(s => s.reps < high)) return null;
-  const top = Math.max(...work.map(s => s.weight));
-  return top > 0 ? { weight: top + (top < 30 ? 2.5 : 5), reps: high } : null;
+/** A rep goal moved up to `top`: "8-12" becomes "10-14", "20" becomes "22". */
+export function raiseReps(range, top) {
+  const low = Number(String(range).match(/^\s*(\d+)\s*-/)?.[1]);
+  return low ? `${low + top - topOf(range)}-${top}` : String(top);
 }
 
 /** What record a set breaks, compared with earlier sets. No history means no record. */

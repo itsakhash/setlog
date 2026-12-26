@@ -4,13 +4,28 @@ import * as F from '../src/features.js';
 
 const s = (weight, reps) => ({ weight, reps });
 
-test('suggests more weight only when every working set tops the range', () => {
-  assert.deepEqual(F.suggest([s(130, 8), s(130, 8), s(130, 8)], '5-8', 'weight'), { weight: 135, reps: 8 });
-  assert.equal(F.suggest([s(130, 5), s(130, 8), s(130, 5)], '5-8', 'weight'), null);
-  assert.equal(F.suggest([s(45, 5), s(130, 8), s(130, 8)], '5-8', 'weight').weight, 135, 'warm-up ignored');
-  assert.equal(F.suggest([s(20, 12), s(20, 12)], '8-12', 'weight').weight, 22.5);
-  assert.equal(F.suggest([s(70, 8), s(70, 8)], '8', 'assisted').weight, 65);
-  assert.equal(F.suggest([s(130, 8), s(130, 8)], '', 'weight'), null);
+const lift = (reps, planned = 3) => ({ kind: 'weight', reps, planned });
+const three = (weight, a, b, c) => [s(weight, a), s(weight, b), s(weight, c)];
+
+test('more weight only after the top of the range on every set at one weight', () => {
+  assert.deepEqual(F.suggest(three(195, 8, 8, 8), lift('5-8')), { weight: 200, goal: 8, from: 195 });
+  assert.equal(F.suggest(three(195, 8, 8, 7), lift('5-8')), null);
+  assert.equal(F.suggest([s(155, 8), s(195, 8), s(195, 8)], lift('5-8')), null, 'mixed weights');
+  assert.equal(F.suggest([s(195, 8), s(195, 8)], lift('5-8')), null, 'a set is missing');
+  assert.equal(F.suggest(three(20, 12, 12, 12), lift('8-12')).weight, 25);
+  assert.equal(F.suggest(three(70, 8, 8, 8), { kind: 'assisted', reps: '8', planned: 3 }).weight, 65);
+  assert.equal(F.suggest(three(195, 8, 8, 8), lift('')), null, 'no goal');
+});
+
+test('bodyweight goes up 2 reps and holds 5 seconds, cardio never', () => {
+  assert.deepEqual(F.suggest(three(0, 20, 20, 20), { kind: 'bodyweight', reps: '20', planned: 3 }), { reps: 22, goal: 20 });
+  assert.equal(F.suggest(three(0, 20, 20, 19), { kind: 'bodyweight', reps: '20', planned: 3 }), null);
+  const holds = [{ seconds: 45 }, { seconds: 50 }];
+  assert.deepEqual(F.suggest(holds, { kind: 'hold', seconds: '45', planned: 2 }), { seconds: 50, goal: 45 });
+  assert.equal(F.suggest(holds, { kind: 'hold', seconds: '50', planned: 2 }), null);
+  assert.equal(F.suggest([{ seconds: 1800 }], { kind: 'cardio', reps: '', planned: 1 }), null);
+  assert.equal(F.raiseReps('8-12', 14), '10-14');
+  assert.equal(F.raiseReps('20', 22), '22');
 });
 
 test('records', () => {

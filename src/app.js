@@ -306,10 +306,19 @@ function exerciseBlock(i) {
   </section>`;
 }
 
+const suggestionKind = name => (isHold(name) ? 'hold' : typeOf(name));
+function nextStep(i, prev) {
+  const ex = S.active.exercises[i];
+  return F.suggest(prev, { kind: suggestionKind(ex.name), reps: ex.reps, seconds: ex.duration, planned: ex.planned });
+}
+
 function suggestion(i, type, prev) {
-  const s = F.suggest(prev, S.active.exercises[i].reps, type);
+  const ex = S.active.exercises[i], s = !ex.raised && nextStep(i, prev);
   if (!s) return '';
-  return `<div class="tip row"><div><b>Try ${num(s.weight)} lb${type === 'assisted' ? ' assist' : ''}</b><small>You hit ${s.reps} reps on every set last time.</small></div>${btn('use-weight', 'Use', 'primary-small', `data-i="${i}" data-w="${s.weight}"`)}</div>`;
+  const [title, why] = s.seconds ? [`Try ${s.seconds} sec`, `You reached ${s.goal} sec on every set last time.`]
+    : s.reps ? [`Try ${s.reps} reps`, `You reached ${s.goal} reps on every set last time.`]
+    : [`Try ${num(s.weight)} lb${type === 'assisted' ? ' assist' : ''}`, `You reached ${s.goal} reps on every set at ${num(s.from)} lb last time.`];
+  return `<div class="tip row"><div><b>${title}</b><small>${why}</small></div>${btn('use-suggestion', 'Use', 'primary-small', `data-i="${i}"`)}</div>`;
 }
 
 function workoutSheet() {
@@ -484,7 +493,7 @@ function startWorkout(r) {
   if (S.active) { alert('Finish or cancel your current workout first.'); return open({ kind: 'workout' }); }
   S.active = {
     name: r?.name ?? 'Workout', routineId: r?.id ?? null, date: C.formatLocal(new Date()), startedAt: Date.now(),
-    exercises: (r?.exercises ?? []).map(e => ({ ...e, sets: plannedSets(e) })),
+    exercises: (r?.exercises ?? []).map(e => ({ ...e, planned: isActivity(e.name) ? 1 : +e.sets || 1, sets: plannedSets(e) })),
   };
   persist();
   open({ kind: 'workout' });
@@ -536,10 +545,16 @@ function finish() {
   S.workouts = C.mergeWorkouts(S.workouts, [done]);
   const r = S.routines.find(x => x.id === a.routineId);
   if (r) {
+    a.exercises.forEach((ex, i) => {
+      if (!ex.raised) return;
+      const same = r.exercises.filter(e => e.name === ex.name);
+      const target = same[occurrence(a.exercises, i)] ?? same[0];
+      if (target) Object.assign(target, { reps: ex.reps ?? '', ...(ex.duration && { duration: ex.duration }) });
+    });
     const shape = list => JSON.stringify(list.map(e => [e.name, isActivity(e.name) ? 1 : +e.sets || e.sets.length]));
     const now = a.exercises.map(e => [e.name, e.sets.length]);
     if (shape(r.exercises) !== JSON.stringify(now) && confirm(`Update the "${r.name}" template to match the exercises and sets you just did?`)) {
-      r.exercises = a.exercises.map(({ sets, reps = '', note = '', rest = 120, ...e }) => ({ ...e, reps, note, rest, sets: sets.length }));
+      r.exercises = a.exercises.map(({ sets, planned, raised, reps = '', note = '', rest = 120, ...e }) => ({ ...e, reps, note, rest, sets: sets.length }));
     }
   }
   S.active = null;
@@ -659,7 +674,7 @@ const actions = {
     const ex = { name: d.name, reps: '', note: '', rest: 120 };
     sheet = stack.pop();
     if (target === 'routine') sheet.draft.exercises.push({ ...ex, sets: 3 });
-    else { S.active.exercises.push({ ...ex, sets: isActivity(d.name) ? newSets(1) : newSets(3) }); persist(); }
+    else { S.active.exercises.push({ ...ex, planned: isActivity(d.name) ? 1 : 3, sets: isActivity(d.name) ? newSets(1) : newSets(3) }); persist(); }
     query = ''; render();
     if (target !== 'routine') document.querySelector('#sheet section:last-of-type')?.scrollIntoView({ block: 'center' });
   },
@@ -708,8 +723,15 @@ const actions = {
   month: d => { month = new Date(month.getFullYear(), month.getMonth() + +d.step, 1); render(); },
   sync: () => syncNow(),
   'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; render(); } },
-  'use-weight': d => {
-    for (const s of S.active.exercises[+d.i].sets) if (!s.done) s.weight = d.w;
+  'use-suggestion': d => {
+    const i = +d.i, ex = S.active.exercises[i];
+    const step = nextStep(i, C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i)));
+    if (!step) return;
+    const [field, value] = step.seconds ? ['seconds', step.seconds] : step.reps ? ['reps', step.reps] : ['weight', step.weight];
+    for (const s of ex.sets) if (!s.done) s[field] = String(value);
+    // Time and bodyweight goals move up too; finishing saves them to the template.
+    if (step.seconds) { ex.duration = String(value); ex.raised = true; }
+    if (step.reps) { ex.reps = F.raiseReps(ex.reps, value); ex.raised = true; }
     persist(); render();
   },
   plates: d => {

@@ -12,7 +12,12 @@ Import from the home screen app, not Safari: iOS stores their data separately.
 Do not upload your CSV or backups to the repository. A free GitHub Pages site is public.
 
 ## Training helpers
-- **Weight suggestions:** shown when every working set last time reached the top of the rep range. Sets under 90% of the top weight are ignored.
+- **Suggestions:** shown only when every planned set reached the goal last time.
+  - Weights: the top of the rep range on every set, all at the same weight. Suggests 5 lb more (5 lb less assistance).
+  - Bodyweight: your rep goal on every set. Suggests 2 more reps.
+  - Holds: your time goal (Seconds each) on every set. Suggests 5 more seconds.
+  - Cardio: none.
+  - Tapping Use on a bodyweight or hold suggestion also saves the new goal to the template when you finish.
 - **Record alerts:** appear when a checked set is your heaviest or best estimated 1RM, and are listed in the summary after Finish.
 - **Sets per muscle:** on Profile. Change an exercise's muscle group under its About tab.
 - **Plates:** on barbell, Smith and plate-loaded exercises. Set the bar weight once per exercise. Smith bars vary, so they start at 0.
