@@ -2,6 +2,7 @@ import * as C from './core.js';
 import { load, save, erase, validate, fresh } from './storage.js';
 import * as Sync from './sync.js';
 import * as F from './features.js';
+import * as Swipe from './swipe.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let S = load();
@@ -113,9 +114,9 @@ const btn = (act, label, cls = '', data = '') => `<button class="${cls}" data-ac
 function row(r, color) {
   const last = C.routineStats(S.workouts, r.name).last;
   const n = r.exercises.length;
-  return `<button class="li" data-act="preview" data-id="${esc(r.id)}">
+  return Swipe.row(`<button class="li" data-act="preview" data-id="${esc(r.id)}">
     <span><h2>${esc(r.name)}</h2><p>${n} exercise${n === 1 ? '' : 's'}${last ? `, last done ${shortDate(last)}` : ''}</p></span>
-    <i class="go ${color}">›</i></button>`;
+    <i class="go ${color}">›</i></button>`, { act: 'swipe-routine', data: `data-id="${esc(r.id)}"`, label: `Delete ${esc(r.name)}` });
 }
 
 function startTab() {
@@ -129,9 +130,12 @@ function startTab() {
     <div class="row">${btn('new-routine', 'New template', 'text')}${S.active ? '' : btn('empty', 'Start empty workout', 'text')}</div>`;
 }
 
+const missingPresets = () => fresh().routines.filter(d => d.group === 'preset' && !S.routines.some(r => r.id === d.id));
+
 function presetsSheet() {
   return `<header>${btn('close', 'Back', 'text')}<b>Presets</b><span></span></header>
-    ${S.routines.filter(r => r.group === 'preset').map(r => row(r, 'plain')).join('')}`;
+    ${S.routines.filter(r => r.group === 'preset').map(r => row(r, 'plain')).join('')}
+    ${missingPresets().length ? btn('restore-presets', 'Restore deleted presets', 'wide') : ''}`;
 }
 
 function historyTab() {
@@ -229,7 +233,6 @@ function exerciseList(act) {
 /* ---------- sheets ---------- */
 // "Incline Bench Press (Smith Machine)" shows as a title plus its equipment.
 const splitName = name => name.match(/^(.*?) \((.*)\)$/)?.slice(1) ?? [name, ''];
-const currentIndex = () => Math.max(0, Math.min(S.active.current ?? 0, S.active.exercises.length - 1));
 
 function exerciseBlock(i) {
   const a = S.active, ex = a.exercises[i], type = typeOf(ex.name), fields = C.FIELDS[type];
@@ -237,21 +240,23 @@ function exerciseBlock(i) {
   const [title, gear] = splitName(ex.name);
   const about = [gear, ex.reps ? `${ex.reps} reps` : '', ex.note, `${clock(ex.rest)} rest`].filter(Boolean).join(', ');
   const cols = `grid-template-columns:34px 1fr ${fields.map(() => '66px').join(' ')} 42px`;
-  const rows = ex.sets.map((set, j) => `
-    <div class="set ${set.done ? 'done' : ''}" style="${cols}">
-      ${btn('del-set', j + 1, 'num', `data-i="${i}" data-j="${j}" aria-label="Delete set ${j + 1}"`)}
+  const rows = ex.sets.map((set, j) => {
+    const data = `data-i="${i}" data-j="${j}"`;
+    return Swipe.row(`<div class="set ${set.done ? 'done' : ''}" style="${cols}">
+      ${btn('del-set', j + 1, 'num', `${data} aria-label="Delete set ${j + 1}"`)}
       <span class="prev">${setText(type, prev[j])}</span>
-      ${fields.map(f => `<input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${f}" aria-label="${f} set ${j + 1}" value="${esc(set[f] ?? '')}">`).join('')}
-      ${btn('check', '✓', 'check', `data-i="${i}" data-j="${j}" aria-label="Complete set ${j + 1}"`)}
-    </div>`).join('');
-  const jump = (j, label) => (a.exercises[j] ? btn('step', `<small>${label}</small>${esc(a.exercises[j].name)}`, 'jump', `data-i="${j}"`) : '');
-  return `${btn('exercise', `<h1>${esc(title)}</h1>`, 'title', `data-name="${esc(ex.name)}"`)}
-    <p>${esc(about)}</p>
+      ${fields.map(f => `<input inputmode="decimal" ${data} data-f="${f}" aria-label="${f} set ${j + 1}" value="${esc(set[f] ?? '')}">`).join('')}
+      ${btn('check', '✓', 'check', `${data} aria-label="Complete set ${j + 1}"`)}
+    </div>`, { act: 'swipe-set', data, label: `Delete set ${j + 1}`, complete: 'check' });
+  }).join('');
+  const heading = Swipe.row(`${btn('exercise', `<h2>${esc(title)}</h2>`, 'title', `data-name="${esc(ex.name)}"`)}<p>${esc(about)}</p>`,
+    { act: 'swipe-exercise', data: `data-i="${i}"`, label: `Delete ${esc(ex.name)}` });
+  return `<section class="exercise">${heading}
     ${suggestion(i, type, prev)}
     <div class="set head" style="${cols}"><span>Set</span><span>Last time</span>${C.TYPES[type].map(t => `<span>${t}</span>`).join('')}<span></span></div>
     ${rows}
     <div class="row">${btn('add-set', 'Add set', 'text', `data-i="${i}"`)}${F.platesApply(ex.name) ? btn('plates', 'Plates', 'text', `data-i="${i}"`) : ''}</div>
-    <nav class="jumps">${jump(i + 1, `Next, ${i + 2} of ${a.exercises.length}`)}${jump(i - 1, 'Previous')}</nav>`;
+  </section>`;
 }
 
 function suggestion(i, type, prev) {
@@ -261,12 +266,11 @@ function suggestion(i, type, prev) {
 }
 
 function workoutSheet() {
-  const a = S.active, i = currentIndex();
+  const a = S.active;
   return `<header>${btn('close', `${esc(a.name)}, <span id="elapsed">${clock((Date.now() - a.startedAt) / 1000)}</span>`, 'minimize', 'aria-label="Minimize workout"')}${btn('finish', 'Finish', 'text')}</header>
-    ${a.exercises.length ? exerciseBlock(i) : '<p>No exercises yet.</p>'}
+    ${a.exercises.length ? a.exercises.map((_, i) => exerciseBlock(i)).join('') : '<p>No exercises yet.</p>'}
     <div class="more">
       ${btn('pick', 'Add exercise', 'text', 'data-target="active"')}
-      ${a.exercises.length ? btn('remove-active', 'Remove this exercise', 'text quiet', `data-i="${i}"`) : ''}
       ${btn('cancel', 'Cancel workout', 'text red')}
     </div>`;
 }
@@ -276,7 +280,7 @@ function editorSheet() {
   return `<header>${btn('close', 'Cancel', 'text')}<b>Edit template</b>${btn('save-routine', 'Save', 'text')}</header>
     <label>Name<input data-r="name" value="${esc(r.name)}"></label>
     ${st.count ? `<div class="stats"><div><b>${st.count}</b>times done</div><div><b>${Math.round(st.bestVolume).toLocaleString()}</b>best volume (lb)</div><div><b>${st.mostSets}</b>most sets</div></div>` : ''}
-    ${r.exercises.map((e, i) => `<section class="card">
+    ${r.exercises.map((e, i) => Swipe.row(`<section class="card">
       <div class="row"><b>${esc(e.name)}</b><span>
         ${btn('move', '↑', 'text', `data-i="${i}" data-step="-1" aria-label="Move up"`)}
         ${btn('move', '↓', 'text', `data-i="${i}" data-step="1" aria-label="Move down"`)}
@@ -287,7 +291,7 @@ function editorSheet() {
         <label>Rest (sec)<input inputmode="numeric" data-i="${i}" data-r="rest" value="${esc(e.rest)}"></label>
       </div>
       <label>Note<input data-i="${i}" data-r="note" value="${esc(e.note)}"></label>
-    </section>`).join('')}
+    </section>`, { act: 'remove-routine-ex', data: `data-i="${i}"`, label: `Delete ${esc(e.name)}` })).join('')}
     ${btn('pick', '+ Add exercise', 'wide', 'data-target="routine"')}
     ${btn('duplicate', 'Duplicate template', 'wide')}
     ${btn('delete-routine', 'Delete template', 'wide red')}`;
@@ -527,7 +531,6 @@ const actions = {
   close,
   preview: d => open({ kind: 'preview', id: d.id }),
   presets: () => open({ kind: 'presets' }),
-  step: d => { S.active.current = +d.i; persist(); render(); $('#sheet').scrollTop = 0; },
   start: d => { stack.length = 0; sheet = null; startWorkout(S.routines.find(r => r.id === d.id)); },
   empty: () => startWorkout(null),
   resume: () => open({ kind: 'workout' }),
@@ -554,8 +557,9 @@ const actions = {
     const ex = { name: d.name, reps: '', note: '', rest: 120 };
     sheet = stack.pop();
     if (target === 'routine') sheet.draft.exercises.push({ ...ex, sets: 3 });
-    else { S.active.exercises.push({ ...ex, sets: newSets(3) }); S.active.current = S.active.exercises.length - 1; persist(); }
+    else { S.active.exercises.push({ ...ex, sets: newSets(3) }); persist(); }
     query = ''; render();
+    if (target !== 'routine') document.querySelector('#sheet section:last-of-type')?.scrollIntoView({ block: 'center' });
   },
   'new-exercise': () => {
     const name = prompt('Exercise name')?.trim();
@@ -569,7 +573,20 @@ const actions = {
   },
   'add-set': d => { S.active.exercises[+d.i].sets.push({ done: false }); persist(); render(); },
   'del-set': d => { if (confirm(`Delete set ${+d.j + 1}?`)) { S.active.exercises[+d.i].sets.splice(+d.j, 1); persist(); render(); } },
-  'remove-active': d => { if (confirm('Remove this exercise from the workout?')) { S.active.exercises.splice(+d.i, 1); persist(); render(); } },
+  'swipe-set': d => { S.active.exercises[+d.i].sets.splice(+d.j, 1); persist(); render(); },
+  'swipe-exercise': d => {
+    const ex = S.active.exercises[+d.i];
+    if (ex.sets.some(s => s.done) && !confirm(`Remove ${ex.name}? Its checked sets will be lost.`)) return;
+    S.active.exercises.splice(+d.i, 1);
+    persist(); render();
+  },
+  'swipe-routine': d => {
+    const r = S.routines.find(x => x.id === d.id);
+    if (!confirm(`Delete "${r.name}"? Your history stays.`)) return;
+    S.routines = S.routines.filter(x => x !== r);
+    persist(); render();
+  },
+  'restore-presets': () => { S.routines.push(...missingPresets()); persist(); render(); },
   check: d => { check(+d.i, +d.j); persist(); render(); },
   finish,
   cancel: () => { if (confirm('Cancel this workout? Nothing will be saved.')) { S.active = null; restEnd = 0; persist(); closeAll(); } },
@@ -612,6 +629,11 @@ const actions = {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el) actions[el.dataset.act](el.dataset);
+});
+
+// Swipe right on a set.
+Swipe.attach(document.body, (act, d) => {
+  if (!S.active.exercises[+d.i].sets[+d.j].done) actions[act](d);
 });
 
 document.addEventListener('input', e => {

@@ -67,8 +67,9 @@ The tests are already in place:
       tests/offline.test.js <- checks that every file saved for offline use exists
       tests/sync.test.js    <- tests src/sync.js (merging, two devices, sign in)
       tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates, time frames, Health link)
+      tests/swipe.test.js    <- tests src/swipe.js (swipe distances and rows)
 
-If you copy files by hand, create a `tests` folder next to `src` and put all five test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all six test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -80,6 +81,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all fiv
 | `src/storage.js` | Saving and loading |
 | `src/sync.js` | Sign in and sync |
 | `src/features.js` | Suggestions, records, muscles and plates |
+| `src/swipe.js` | Swipe to complete and delete |
 | `src/config.js` | Your Supabase URL and publishable key |
 | `supabase/setup.sql` | Creates the database table and its privacy rules |
 | `supabase/update-1.sql` | One-time change for body weight sync |
@@ -89,7 +91,9 @@ If you copy files by hand, create a `tests` folder next to `src` and put all fiv
 
 ## Using it
 - **Edit a template:** tap it, then Edit. Change exercises, order, sets, reps, rest and notes.
-- **Log:** tap a template, then Start Workout, then ✓ each set. Use Next and Previous to move between exercises. A blank set copies the previous numbers. Tap a set number to delete it.
+- **Log:** tap a template, then Start Workout. The whole workout is on one screen. Tap ✓ or swipe a set right to complete it. A blank set copies the previous numbers.
+- **Delete:** swipe left, then tap the red trash icon. Works on sets, on an exercise's name, on exercises in the template editor, and on templates and presets.
+- **Restore presets:** open Presets and tap Restore deleted presets.
 - **Records and charts:** tap an exercise name.
 - **Cardio and sports:** time is in minutes (or m:ss), distance in miles.
 - **Back up:** Profile > Export backup. Deleting the home screen app deletes its data.

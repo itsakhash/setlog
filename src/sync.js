@@ -52,6 +52,8 @@ export function plan(local, remoteRows, base, untouched = new Map()) {
 
     let winner; // 'mine' or 'theirs'
     if (l === r) winner = 'same';
+    // Deleted earlier and since added again here (a restored preset).
+    else if (b === null && theirs?.deleted && mine && Object.keys(base).length) winner = 'mine';
     else if (b === null) winner = theirs ? 'theirs' : 'mine';
     else if (!theirs) winner = 'mine';
     else if (l === b) winner = 'theirs';

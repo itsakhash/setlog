@@ -131,3 +131,10 @@ test('a database without the body weight update still syncs the rest', async () 
   assert.equal(s.rows.size, 1);
   assert.equal(one.bodyweight.length, 1);
 });
+
+test('a deleted preset that is restored stays restored', () => {
+  const run = { id: 'p-run', name: 'Run', exercises: [] };
+  const tombstone = { kind: 'routine', id: 'p-run', data: null, deleted: true };
+  const p = plan(toItems(state([w('1')], [run])), [tombstone, row(w('1'))], base(w('1')));
+  assert.deepEqual(p.push.map(x => [x.id, x.deleted]), [['p-run', false]]);
+});

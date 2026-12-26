@@ -60,7 +60,6 @@ label { display:block; color:var(--faint); margin:10px 0; }
 .prev { color:var(--faint); font-size:14px; }
 .check { width:42px; height:42px; padding:0; border-radius:50%; background:none; border:2px solid #46403a; color:#6f6862; }
 .done .check { background:var(--orange); border-color:var(--orange); color:var(--on); }
-.jumps button { display:block; width:100%; text-align:left; background:none; border-radius:0; border-bottom:1px solid var(--line); padding:12px 0; }
 .more { margin-top:18px; }
 .more button { display:block; }
 
@@ -117,3 +116,17 @@ a.button { display:block; text-decoration:none; padding:12px; }
 .range div { display:flex; justify-content:space-between; }
 .range button { background:none; color:var(--faint); font-size:13px; font-weight:600; padding:4px 0; min-width:40px; min-height:34px; }
 .range .sel { color:var(--orange); }
+
+/* Swipe rows. pan-y leaves up and down scrolling to the phone. */
+.swipe { position:relative; overflow:hidden; touch-action:pan-y; }
+.swipe input, .swipe button { touch-action:pan-y; }
+.swipe-content { position:relative; z-index:1; background:var(--bg); -webkit-user-select:none; user-select:none; }
+.swipe-content input { -webkit-user-select:text; user-select:text; }
+.swipe-delete, .swipe-check { position:absolute; top:0; bottom:0; visibility:hidden; display:flex; align-items:center; justify-content:center; }
+.swipe-delete { right:0; width:84px; background:#000; border-radius:0; padding:0; }
+.swipe-delete svg { width:28px; height:28px; fill:none; stroke:var(--danger); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.swipe-check { left:0; right:0; justify-content:flex-start; padding-left:24px; background:var(--red); color:#000; font-size:30px; font-weight:800; }
+.swipe.left .swipe-delete, .swipe.right .swipe-check { visibility:visible; }
+.exercise { border-bottom:1px solid var(--line); padding:14px 0 6px; }
+.exercise h2 { font-size:28px; }
+.exercise .set.head { margin-top:8px; }
