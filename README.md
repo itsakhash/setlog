@@ -30,7 +30,7 @@ In Shortcuts, create one named exactly `Setlog to Health` with these actions:
 2. **Get Value** for `start` in Dictionary.
 3. **Get Dates from** Dictionary Value.
 4. **Get Value** for `minutes` in Dictionary (the one from step 1).
-5. **Log Workout:** type Traditional Strength Training, date = Dates, duration = the value from step 4 in minutes. Leave calories and distance empty.
+5. **Log Workout:** type Traditional Strength Training, date = Dates, duration = the value from step 4 in minutes. Type `0` for calories and distance. Left empty, the Shortcut fails with "There was a problem running the shortcut".
 
 Allow it to save workouts when asked. Tapping the button twice logs the workout twice.
 The button is hidden for cardio-only and timed-only workouts.
