@@ -195,7 +195,8 @@ function summarySheet() {
     <div class="stats"><div><b>${clock(r.duration)}</b>time</div><div><b>${r.sets}</b>sets</div><div><b>${Math.round(r.volume).toLocaleString()}</b>lb lifted</div></div>
     ${r.last ? `<p>Volume ${change(r.volume, r.last.volume)}, ${niceDate(r.last.date)}. Sets: ${r.sets} now, ${r.last.sets} then.</p>` : '<p>First time logging this one.</p>'}
     <h3>${r.records.length ? 'New records' : 'No new records this time'}</h3>
-    ${r.records.map(x => `<div class="row plan"><span class="wrap">${esc(x.name)}<small>${x.label}</small></span><span class="gold">${setText(typeOf(x.name), x.set)}</span></div>`).join('')}`;
+    ${r.records.map(x => `<div class="row plan"><span class="wrap">${esc(x.name)}<small>${x.label}</small></span><span class="gold">${setText(typeOf(x.name), x.set)}</span></div>`).join('')}
+    ${healthButton(sheet.workout)}`;
 }
 
 function profileTab() {
@@ -308,10 +309,50 @@ function chart(points, label) {
     <div class="row"><small>${niceDate(points[0].date)}</small><small>low ${Math.round(min)}, high ${Math.round(max)}</small><small>${niceDate(points.at(-1).date)}</small></div>`;
 }
 
+const series = (name, score) => C.exerciseHistory(S.workouts, name)
+  .map(h => ({ date: h.date, v: Math.round(Math.max(...h.sets.map(score)) * 100) / 100 })).filter(p => p.v > 0);
+
+// The charts for the open exercise, limited to the chosen time frame.
+function charts() {
+  const { name, view } = sheet, type = typeOf(name);
+  const months = F.RANGES[sheet.range?.[view] ?? F.RANGES.length - 1][1];
+  const draw = (score, label) => {
+    const all = series(name, score), shown = F.since(all, months, C.formatLocal(new Date()));
+    if (shown.length >= 2 || all.length < 2) return chart(shown, label);
+    return `<h3>${label}</h3><p>${shown.length ? 'Only one workout' : 'No workouts'} in this time frame. Try a longer one.</p>`;
+  };
+  const oneRM = s => C.oneRM(s.weight, s.reps);
+  if (view === 'Records') return draw(oneRM, 'Progress');
+  if (type === 'weight') return draw(oneRM, 'Estimated 1RM (lb)') + draw(s => s.weight, 'Top weight (lb)') + draw(s => s.weight * s.reps, 'Best set volume (lb)');
+  if (type === 'bodyweight') return draw(s => s.reps, 'Most reps');
+  if (type === 'assisted') return draw(s => s.weight, 'Assistance (lb, lower is better)');
+  return (type === 'cardio' ? draw(s => s.distance, 'Distance (mi)') : '') + draw(s => s.seconds / 60, 'Time (min)');
+}
+
+function rangedCharts() {
+  const at = sheet.range?.[sheet.view] ?? F.RANGES.length - 1;
+  return `<div class="range"><input type="range" min="0" max="${F.RANGES.length - 1}" step="1" value="${at}" data-range aria-label="Chart time frame" aria-valuetext="${F.RANGES[at][0]}">
+    <div>${F.RANGES.map(([label], i) => btn('range', label, i === at ? 'sel' : '', `data-i="${i}"`)).join('')}</div></div>
+    <div id="charts">${charts()}</div>`;
+}
+
+function setRange(i) {
+  (sheet.range ??= {})[sheet.view] = i;
+  const slider = $('[data-range]');
+  slider.value = i;
+  slider.setAttribute('aria-valuetext', F.RANGES[i][0]);
+  document.querySelectorAll('.range button').forEach((b, j) => b.classList.toggle('sel', j === i));
+  $('#charts').innerHTML = charts(); // only the charts, so a drag is not interrupted
+}
+
+function healthButton(workout) {
+  const url = F.healthLink(workout, typeOf);
+  return url ? `<a class="button wide" href="${esc(url)}">Add to Health</a>` : '';
+}
+
 function exerciseSheet() {
   const { name, view } = sheet, type = typeOf(name);
   const hist = C.exerciseHistory(S.workouts, name);
-  const series = score => hist.map(h => ({ date: h.date, v: Math.round(Math.max(...h.sets.map(score)) * 100) / 100 })).filter(p => p.v > 0);
   let body = '';
   if (view === 'About') {
     body = `<label>Muscle group<select data-muscle="${esc(name)}">${F.MUSCLES.map(m => `<option ${m === muscleOf(name) ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
@@ -320,17 +361,14 @@ function exerciseSheet() {
   } else if (view === 'History') {
     body = [...hist].reverse().map(h => `<div class="card"><b>${esc(h.workout.name)}</b><small>${niceDate(h.date)}</small><p>${h.sets.map(s => setText(type, s)).join('<br>')}</p></div>`).join('') || '<p class="dim">No history yet.</p>';
   } else if (view === 'Charts') {
-    if (type === 'weight') body = chart(series(s => C.oneRM(s.weight, s.reps)), 'Estimated 1RM (lb)') + chart(series(s => s.weight), 'Top weight (lb)') + chart(series(s => s.weight * s.reps), 'Best set volume (lb)');
-    else if (type === 'bodyweight') body = chart(series(s => s.reps), 'Most reps');
-    else if (type === 'assisted') body = chart(series(s => s.weight), 'Assistance (lb, lower is better)');
-    else body = (type === 'cardio' ? chart(series(s => s.distance), 'Distance (mi)') : '') + chart(series(s => s.seconds / 60), 'Time (min)');
+    body = rangedCharts();
   } else {
     const r = C.records(S.workouts, name, type);
     const line = (label, value) => `<div class="row rec"><b>${label}</b><span>${value}</span></div>`;
     const dated = s => (s ? `${setText(type, s)}<small>${niceDate(s.date)}</small>` : '—');
     if (type === 'weight') {
       body = `<div class="big">${r.oneRM ? Math.round(r.oneRM) : '—'}</div><p>lb estimated one-rep max</p>` +
-        chart(series(s => C.oneRM(s.weight, s.reps)), 'Progress') +
+        rangedCharts() +
         line('Heaviest set', dated(r.maxWeight)) +
         line('Most volume in a set', r.maxVolume ? `${num(r.maxVolume.weight * r.maxVolume.reps).toLocaleString()} lb` : '—') +
         r.byReps.map(x => line(`Best ${x.reps} rep${x.reps === 1 ? '' : 's'}<small>predicted ${Math.round(x.predicted)} lb</small>`, dated(x.set))).join('');
@@ -348,6 +386,7 @@ function workoutViewSheet() {
   return `<header>${btn('close', '✕', 'text', 'aria-label="Close"')}<b>${esc(w.name)}</b><span></span></header>
     <p class="dim">${niceDate(w.date)} · ${clock(w.duration)}</p>
     ${w.exercises.map(e => `<div class="card">${btn('exercise', esc(e.name), 'link', `data-name="${esc(e.name)}"`)}<p>${e.sets.map(s => setText(typeOf(e.name), s)).join('<br>')}</p></div>`).join('')}
+    ${healthButton(w)}
     ${btn('save-as-routine', 'Save as template', 'wide')}
     ${btn('delete-workout', 'Delete workout', 'wide red')}`;
 }
@@ -449,7 +488,7 @@ function finish() {
   tab = 'history';
   closeAll();
   window.scrollTo(0, 0);
-  open({ kind: 'summary', name: done.name, summary });
+  open({ kind: 'summary', name: done.name, summary, workout: done });
 }
 
 /* ---------- rest timer ---------- */
@@ -537,6 +576,7 @@ const actions = {
   'add-rest': d => { if (restEnd) { restEnd += +d.s * 1000; tick(); } },
   'skip-rest': () => { restEnd = 0; tick(); },
   exercise: d => open({ kind: 'exercise', name: d.name, view: 'Records' }),
+  range: d => setRange(+d.i),
   'view-tab': d => { sheet.view = d.view; render(); },
   view: d => open({ kind: 'workoutView', id: d.id }),
   'delete-workout': () => { if (confirm('Delete this workout permanently?')) { S.workouts = S.workouts.filter(w => w.id !== sheet.id); persist(); close(); } },
@@ -577,6 +617,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if (t.id === 'search') { query = t.value; $('#list').innerHTML = exerciseList(sheet?.kind === 'picker' ? 'choose' : 'exercise'); }
+  else if (d.range !== undefined) setRange(+t.value);
   else if (d.plate) {
     sheet[d.plate] = toNumber('weight', t.value);
     if (d.plate === 'bar') { S.bars[sheet.name] = sheet.bar; persist(); }

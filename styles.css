@@ -107,3 +107,13 @@ footer .sel { color:var(--orange); }
 .row > span.wrap { flex-shrink:1; white-space:normal; }
 .gold { color:var(--amber); font-weight:700; }
 #toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 112px); z-index:5; background:var(--amber); color:#000; font-weight:800; text-align:center; border-radius:12px; padding:12px; }
+
+a.button { display:block; text-decoration:none; padding:12px; }
+.range { margin:4px 0 6px; }
+.range { padding:0; }
+.range input { -webkit-appearance:none; appearance:none; background:none; padding:0 8px; margin:0; height:34px; }
+.range input::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:var(--line); }
+.range input::-webkit-slider-thumb { -webkit-appearance:none; width:24px; height:24px; margin-top:-9px; border-radius:50%; background:var(--orange); }
+.range div { display:flex; justify-content:space-between; }
+.range button { background:none; color:var(--faint); font-size:13px; font-weight:600; padding:4px 0; min-width:40px; min-height:34px; }
+.range .sel { color:var(--orange); }

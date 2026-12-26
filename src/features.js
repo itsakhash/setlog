@@ -97,3 +97,24 @@ export function plates(total, bar) {
 
 export const platesApply = name => /barbell|smith|plate loaded|hack squat|leg press/i.test(name) && guessType(name) === 'weight';
 export const defaultBar = name => (/barbell/i.test(name) ? 45 : 0);
+
+export const RANGES = [['1M', 1], ['3M', 3], ['6M', 6], ['1Y', 12], ['3Y', 36], ['All', 0]];
+
+/** Points from the last `months` months (0 = all). `today` is "YYYY-MM-DD ...". */
+export function since(points, months, today) {
+  if (!months) return points;
+  const [y, m, d] = dayKey(today).split('-').map(Number);
+  // Mar 31 minus one month is Feb 28, not Mar 3.
+  const lastDay = new Date(Date.UTC(y, m - months, 0)).getUTCDate();
+  const from = new Date(Date.UTC(y, m - 1 - months, Math.min(d, lastDay))).toISOString().slice(0, 10);
+  return points.filter(p => dayKey(p.date) >= from);
+}
+
+export const SHORTCUT = 'Setlog to Health';
+/** Opens the Shortcut that saves a strength workout to Apple Health, or null if it should not be offered. */
+export function healthLink(workout, typeOf) {
+  const strength = workout.exercises.some(e => ['weight', 'bodyweight', 'assisted'].includes(typeOf(e.name)));
+  if (!strength || workout.duration > 12 * 3600) return null;
+  const text = JSON.stringify({ start: workout.date, minutes: Math.max(1, Math.round(workout.duration / 60)) });
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${encodeURIComponent(text)}`;
+}

@@ -53,3 +53,19 @@ test('plates', () => {
   assert.equal(F.plates(47, 45).left, 1);
   assert.equal(F.plates(20, 45), null);
 });
+
+test('chart time frames', () => {
+  const points = ['2023-01-01', '2025-12-25', '2025-12-26', '2026-09-30', '2026-12-01'].map(d => ({ date: d + ' 10:00:00' }));
+  const count = months => F.since(points, months, '2026-12-26 09:00:00').length;
+  assert.deepEqual(F.RANGES.map(r => count(r[1])), [1, 2, 2, 3, 4, 5]);
+  assert.equal(F.since([{ date: '2026-02-28' }, { date: '2026-02-27' }], 1, '2026-03-31').length, 1);
+});
+
+test('Health link carries start time and minutes', () => {
+  const w = { date: '2026-12-26 06:00:00', duration: 3725, exercises: [{ name: 'Bench' }] };
+  const url = new URL(F.healthLink(w, () => 'weight'));
+  assert.equal(url.searchParams.get('name'), 'Setlog to Health');
+  assert.deepEqual(JSON.parse(url.searchParams.get('text')), { start: '2026-12-26 06:00:00', minutes: 62 });
+  assert.equal(F.healthLink(w, () => 'cardio'), null);
+  assert.equal(F.healthLink({ ...w, duration: 250000 }, () => 'weight'), null);
+});

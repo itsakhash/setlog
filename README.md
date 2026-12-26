@@ -17,9 +17,23 @@ Do not upload your CSV or backups to the repository. A free GitHub Pages site is
 - **Sets per muscle:** on Profile. Change an exercise's muscle group under its About tab.
 - **Plates:** on barbell, Smith and plate-loaded exercises. Set the bar weight once per exercise. Smith bars vary, so they start at 0.
 - **Body weight:** on Profile, one entry per day.
+- **Chart time frame:** use the slider under an exercise's Charts or Records tab. Records stay all-time.
 
 If you set up sync before body weight was added, run `supabase/update-1.sql` once in the SQL Editor.
 Update the app on every device before using the new features.
+
+## Apple Health (optional)
+The **Add to Health** button (after Finish, or on a past workout in History) runs a Shortcut you make once on your iPhone.
+In Shortcuts, create one named exactly `Setlog to Health` with these actions:
+
+1. **Get Dictionary from** Shortcut Input.
+2. **Get Value** for `start` in Dictionary.
+3. **Get Dates from** Dictionary Value.
+4. **Get Value** for `minutes` in Dictionary (the one from step 1).
+5. **Log Workout:** type Traditional Strength Training, date = Dates, duration = the value from step 4 in minutes. Leave calories and distance empty.
+
+Allow it to save workouts when asked. Tapping the button twice logs the workout twice.
+The button is hidden for cardio-only and timed-only workouts.
 
 ## Sync between devices (optional)
 1. Create a free project at supabase.com.
@@ -52,7 +66,7 @@ The tests are already in place:
       tests/storage.test.js <- tests src/storage.js and src/presets.js
       tests/offline.test.js <- checks that every file saved for offline use exists
       tests/sync.test.js    <- tests src/sync.js (merging, two devices, sign in)
-      tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates)
+      tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates, time frames, Health link)
 
 If you copy files by hand, create a `tests` folder next to `src` and put all five test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
