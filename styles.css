@@ -139,3 +139,6 @@ a.button { display:block; text-decoration:none; padding:12px; }
 .exercise { border-bottom:1px solid var(--line); padding:14px 0 6px; }
 .exercise h2 { font-size:28px; }
 .exercise .set.head { margin-top:8px; }
+
+.today { border-bottom:1px solid var(--line); padding:6px 0 4px; }
+.today .primary { margin-top:10px; }

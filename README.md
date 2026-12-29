@@ -88,8 +88,9 @@ The tests are already in place:
       tests/features.test.js <- tests src/features.js (suggestions, records, muscles, plates, time frames, Health link)
       tests/swipe.test.js    <- tests src/swipe.js (swipe distances and rows)
       tests/timer.test.js    <- tests src/timer.js (countdown)
+      tests/schedule.test.js <- tests src/schedule.js (weekly schedule)
 
-If you copy files by hand, create a `tests` folder next to `src` and put all seven test files in it.
+If you copy files by hand, create a `tests` folder next to `src` and put all eight test files in it.
 `src/app.js` (the screens) has no unit tests; check it by using the app.
 
 ## Files
@@ -103,6 +104,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all sev
 | `src/features.js` | Suggestions, records, muscles and plates |
 | `src/swipe.js` | Swipe to complete and delete |
 | `src/timer.js` | Countdown and ding |
+| `src/schedule.js` | Weekly schedule |
 | `src/config.js` | Your Supabase URL and publishable key |
 | `supabase/setup.sql` | Creates the database table and its privacy rules |
 | `supabase/update-1.sql` | One-time change for body weight sync |
@@ -112,6 +114,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all sev
 | `sw.js` | Offline support |
 
 ## Using it
+- **Weekly schedule:** tap Set up your week (later, Edit week), pick a template for each day and Save. The home screen then shows today's workout.
 - **Edit a template:** tap it, then Edit. Change exercises, order, sets, reps, rest and notes.
 - **Log:** tap a template, then Start Workout. The whole workout is on one screen. Tap ✓ or swipe a set right to complete it. A blank set copies the previous numbers.
 - **Delete:** swipe left, then tap the red trash icon. Works on sets, on an exercise's name, on exercises in the template editor, and on templates and presets.

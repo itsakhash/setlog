@@ -5,6 +5,7 @@ import * as Sync from './sync.js';
 import * as F from './features.js';
 import * as Swipe from './swipe.js';
 import * as Timer from './timer.js';
+import * as Week from './schedule.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let S = load();
@@ -160,16 +161,36 @@ function row(r, color) {
   const last = C.routineStats(S.workouts, r.name).last;
   const n = r.exercises.length;
   return Swipe.row(`<button class="li" data-act="preview" data-id="${esc(r.id)}">
-    <span><h2>${esc(r.name)}</h2><p>${n} exercise${n === 1 ? '' : 's'}${last ? `, last done ${shortDate(last)}` : ''}</p></span>
+    <span><h2>${esc(r.name)}</h2><p>${r.days ? `${r.days.map(Week.shortDay).join(' and ')}, ` : ''}${n} exercise${n === 1 ? '' : 's'}${last ? `, last done ${shortDate(last)}` : ''}</p></span>
     <i class="go ${color}">›</i></button>`, { act: 'swipe-routine', data: `data-id="${esc(r.id)}"`, label: `Delete ${esc(r.name)}` });
 }
 
+function todayCard() {
+  if (!Object.keys(Week.current(S.routines)).length) return btn('week', 'Set up your week', 'wide');
+  const now = C.formatLocal(new Date()), day = new Date().getDay(), r = Week.routineFor(S.routines, day);
+  const done = r && S.workouts.some(w => w.name === r.name && C.dayKey(w.date) === C.dayKey(now));
+  return `<section class="today"><p>${Week.DAY_NAMES[day]}${done ? ', done today' : ''}</p>
+    <h2>${esc(r?.name ?? 'Nothing planned')}</h2>
+    ${r && !S.active ? btn('preview', done ? 'View workout' : "Start today's workout", 'wide primary', `data-id="${esc(r.id)}"`) : ''}
+    ${btn('week', 'Edit week', 'text')}</section>`;
+}
+
+function weekSheet() {
+  const options = [...S.routines].sort((a, b) => (a.group !== 'mine') - (b.group !== 'mine'));
+  return `<header>${btn('close', 'Cancel', 'text')}<b>Weekly schedule</b>${btn('save-week', 'Save', 'text')}</header>
+    ${Week.WEEK.map(d => `<label>${Week.DAY_NAMES[d]}<select data-day="${d}"><option value="">Nothing planned</option>${options.map(r => `<option value="${esc(r.id)}" ${sheet.plan[d] === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>`).join('')}`;
+}
+
+// Your own templates, in the order of the week.
+const firstDay = r => (r.days ? Week.WEEK.indexOf(r.days[0]) : 7);
+
 function startTab() {
-  const mine = S.routines.filter(r => r.group === 'mine');
+  const mine = S.routines.filter(r => r.group === 'mine').sort((a, b) => firstDay(a) - firstDay(b));
   const presets = S.routines.filter(r => r.group === 'preset').length;
   return `<h1>Workout</h1>
     <div class="nums"><div><b>${S.workouts.length}</b>workouts logged</div><div><b>${C.weekStreaks(S.workouts).best}</b>best week streak</div></div>
     ${S.active ? btn('resume', `Resume ${esc(S.active.name)}`, 'wide primary') : ''}
+    ${todayCard()}
     ${mine.map((r, i) => row(r, `c${i % 3}`)).join('')}
     <button class="li" data-act="presets"><span><h2>Presets</h2><p>${presets} more routines</p></span><i class="go plain">›</i></button>
     <div class="row">${btn('new-routine', 'New template', 'text')}${S.active ? '' : btn('empty', 'Start empty workout', 'text')}</div>`;
@@ -495,7 +516,7 @@ function render() {
   const gone = (sheet?.kind === 'preview' && !S.routines.some(r => r.id === sheet.id))
     || (sheet?.kind === 'workoutView' && !S.workouts.some(w => w.id === sheet.id));
   if (gone) return closeAll();
-  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet, plates: platesSheet, summary: summarySheet }[sheet.kind]() : '';
+  box.innerHTML = sheet ? { workout: workoutSheet, editor: editorSheet, picker: pickerSheet, exercise: exerciseSheet, workoutView: workoutViewSheet, preview: previewSheet, presets: presetsSheet, plates: platesSheet, summary: summarySheet, week: weekSheet }[sheet.kind]() : '';
   box.scrollTop = sameKind ? top : 0;
   document.querySelectorAll('footer button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
   tick();
@@ -677,7 +698,7 @@ const actions = {
     if (i < 0) S.routines.push(r); else S.routines[i] = r;
     persist(); close();
   },
-  duplicate: () => { S.routines.push({ ...structuredClone(sheet.draft), id: C.uid(), group: 'mine', name: sheet.draft.name + ' copy' }); persist(); close(); },
+  duplicate: () => { S.routines.push({ ...structuredClone(sheet.draft), id: C.uid(), group: 'mine', name: sheet.draft.name + ' copy', days: undefined }); persist(); close(); },
   'delete-routine': () => { if (confirm(`Delete "${sheet.draft.name}"? Your history stays.`)) { S.routines = S.routines.filter(r => r.id !== sheet.draft.id); persist(); closeAll(); } },
   move: d => {
     const list = sheet.draft.exercises, i = +d.i, j = i + +d.step;
@@ -739,6 +760,11 @@ const actions = {
   },
   month: d => { month = new Date(month.getFullYear(), month.getMonth() + +d.step, 1); render(); },
   sync: () => syncNow(),
+  week: () => {
+    const saved = Week.current(S.routines);
+    open({ kind: 'week', plan: Object.keys(saved).length ? saved : Week.guess(S.routines) });
+  },
+  'save-week': () => { Week.apply(S.routines, sheet.plan); persist(); close(); },
   'account-mode': d => { accountMode = d.mode; accountNote = ''; render(); },
   'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; accountMode = 'signin'; accountNote = ''; render(); } },
   'use-suggestion': d => {
@@ -797,6 +823,7 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.dataset.day) { sheet.plan[t.dataset.day] = t.value; return; }
   if (t.dataset.muscle) { S.muscles[t.dataset.muscle] = t.value; persist(); render(); return; }
   if (t.dataset.type) { S.types[t.dataset.type] = t.value; persist(); render(); return; }
   if (t.id !== 'csv' && t.id !== 'restore') return;
@@ -868,7 +895,11 @@ document.addEventListener('submit', async e => {
 });
 
 window.addEventListener('online', () => queueSync(0));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') queueSync(0); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!sheet && tab === 'start') render(); // the day may have changed
+  queueSync(0);
+});
 queueSync(0);
 
 setInterval(tick, 250);
