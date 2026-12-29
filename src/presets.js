@@ -8,36 +8,6 @@ const routine = (id, group, name, list) => ({
 // Always offered when adding an exercise.
 export const EXTRA_EXERCISES = ['Wall Sit', 'Single Leg Balance', 'Side Plank'];
 
-export const MY_ROUTINES = [
-  routine('my-push', 'mine', 'Push', [
-    ['Incline Bench Press (Smith Machine)', 3, '5-8'],
-    ['Triceps Extension', 3, '8-12'],
-    ['Shoulder Press (Machine)', 3, '6-10'],
-    ['Chest Fly', 3, '6-10'],
-    ['Triceps Extension (Cable)', 3],
-    ['Lateral Raise (Cable)', 3, '8-12'],
-  ]),
-  routine('my-pull', 'mine', 'pull', [
-    ['Lat Pulldown (Cable)', 3, '6-10'],
-    ['Preacher Curl (Machine)', 3, '7-12'],
-    ['Lat Pulldown (Cable)', 3, '7-12', 'single arm close grip'],
-    ['Seated Row (Machine)', 3, '6-10'],
-    ['Hammer Curl (Cable)', 3, '8-12'],
-    ['Reverse Fly (Machine)', 3, '10-15'],
-  ]),
-  routine('my-legs', 'mine', 'leg day', [
-    ['Hack Squat', 3, '5-8'],
-    ['Deadlift (Smith Machine)', 3, '5-8'],
-    ['Lying Leg Curl (Machine)', 3, '8-12'],
-    ['Hip Thrust', 3],
-    ['Leg Extension (Machine)', 3, '8-12'],
-    ['Standing Calf Raise (Machine)', 3, '10-15'],
-    ['Hip Abductor (Machine)', 2, '10-15'],
-    ['Hip Adductor (Machine)', 2, '10-15'],
-    ['Lateral Raise (Cable)', 3, '8-12'],
-  ]),
-];
-
 export const PRESETS = [
   routine('p-full-a', 'preset', 'Full Body A', [['Squat (Barbell)', 3, '5-8'], ['Bench Press (Barbell)', 3, '5-8'], ['Seated Row (Cable)', 3, '8-12'], ['Plank', 3]]),
   routine('p-full-b', 'preset', 'Full Body B', [['Deadlift (Barbell)', 3, '5'], ['Overhead Press (Barbell)', 3, '6-10'], ['Lat Pulldown (Cable)', 3, '8-12'], ['Leg Press', 3, '10-12']]),

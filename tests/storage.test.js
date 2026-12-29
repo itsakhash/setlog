@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, save, erase, validate } from '../src/storage.js';
-import { MY_ROUTINES, PRESETS } from '../src/presets.js';
+import { PRESETS } from '../src/presets.js';
 
 const fake = () => {
   const m = new Map();
@@ -10,7 +10,7 @@ const fake = () => {
 
 test('at least 10 presets, with unique ids', () => {
   assert.ok(PRESETS.length >= 10);
-  const ids = [...MY_ROUTINES, ...PRESETS].map(r => r.id);
+  const ids = PRESETS.map(r => r.id);
   assert.equal(new Set(ids).size, ids.length);
 });
 
@@ -21,7 +21,7 @@ test('template edits survive a reload, and erase restores defaults', () => {
   save(state, store);
   assert.equal(load(store).routines[0].name, 'Changed');
   erase(store);
-  assert.equal(load(store).routines[0].name, 'Push');
+  assert.equal(load(store).routines[0].name, 'Full Body A');
 });
 
 test('damaged data is kept aside', () => {
@@ -35,9 +35,6 @@ test('restore rejects unrelated JSON', () => {
   assert.throws(() => validate({ hello: 1 }), /backup/);
 });
 
-test('starting templates match the old app', () => {
-  const shape = name => MY_ROUTINES.find(r => r.name === name).exercises.map(e => e.sets);
-  assert.deepEqual(shape('Push'), [3, 3, 3, 3, 3, 3]);
-  assert.deepEqual(shape('pull'), [3, 3, 3, 3, 3, 3]);
-  assert.deepEqual(shape('leg day'), [3, 3, 3, 3, 3, 3, 2, 2, 3]);
+test('a new user starts with presets only', () => {
+  assert.ok(load(fake()).routines.every(r => r.group === 'preset'));
 });

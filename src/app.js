@@ -23,7 +23,7 @@ const persist = () => { store(); queueSync(); };
 
 /* ---------- sync ---------- */
 const cloud = SUPABASE_URL && SUPABASE_KEY ? Sync.createClient({ url: SUPABASE_URL, key: SUPABASE_KEY }) : null;
-let syncNote = '', syncTimer = null;
+let syncNote = '', syncTimer = null, accountMode = 'signin', accountNote = '';
 
 function queueSync(delay = 3000) {
   if (!cloud?.session()) return;
@@ -49,7 +49,7 @@ async function syncNow() {
     syncNote = navigator.onLine ? `Not synced: ${err.message}` : 'Offline. Changes will sync later.';
   }
   // Never redraw under an open screen: someone may be typing in it.
-  if (changed && !sheet) render(); else showSync();
+  if (changed && !sheet && accountMode !== 'password') render(); else showSync();
 }
 
 function syncStatus() {
@@ -62,18 +62,35 @@ function showSync() {
   if (el) el.textContent = syncStatus();
 }
 
+const field = (name, label, type, extra = '') => `<label>${label}<input name="${name}" type="${type}" required ${extra}></label>`;
 function account() {
   if (!cloud) return '';
   const session = cloud.session();
-  if (!session) return `<h3>Account</h3>
-    <form id="signin">
-      <label>Email<input name="email" type="email" autocomplete="username" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-      <button class="wide primary">Sign in and sync</button>
-    </form>
-    <p id="sync-status">${esc(syncNote)}</p>`;
+  const note = `<p id="account-note" role="status">${esc(accountNote)}</p>`;
+  if (!session) {
+    const joining = accountMode === 'signup';
+    return `<h3>${joining ? 'Create account' : 'Account'}</h3>
+      <form id="${joining ? 'signup' : 'signin'}">
+        ${field('email', 'Email', 'email', 'autocomplete="username"')}
+        ${field('password', joining ? 'Password (8 or more characters)' : 'Password', 'password', joining ? 'autocomplete="new-password" minlength="8"' : 'autocomplete="current-password"')}
+        ${joining ? field('invite', 'Invite code', 'text', 'autocapitalize="off" autocomplete="off"') + '<p>Whoever invited you runs the database and can see what you sync.</p>' : ''}
+        <button class="wide primary">${joining ? 'Create account' : 'Sign in and sync'}</button>
+      </form>
+      ${note}${btn('account-mode', joining ? 'I already have an account' : 'Create account', 'text', `data-mode="${joining ? 'signin' : 'signup'}"`)}`;
+  }
   return `<h3>Account</h3><p>${esc(session.email)}</p><p id="sync-status">${esc(syncStatus())}</p>
-    ${btn('sync', 'Sync now', 'wide')}${btn('sign-out', 'Sign out', 'wide')}`;
+    ${btn('sync', 'Sync now', 'wide')}
+    ${accountMode === 'password' ? `<form id="password">
+      ${field('password', 'New password', 'password', 'autocomplete="new-password" minlength="8"')}
+      ${field('again', 'New password again', 'password', 'autocomplete="new-password" minlength="8"')}
+      <button class="wide primary">Save new password</button></form>` : ''}
+    ${btn('account-mode', accountMode === 'password' ? 'Keep current password' : 'Change password', 'wide', `data-mode="${accountMode === 'password' ? 'signin' : 'password'}"`)}
+    ${btn('sign-out', 'Sign out', 'wide')}${note}`;
+}
+function say(text) {
+  accountNote = text;
+  const el = $('#account-note');
+  if (el) el.textContent = text;
 }
 const clock = s => {
   s = Math.max(0, Math.round(s));
@@ -722,7 +739,8 @@ const actions = {
   },
   month: d => { month = new Date(month.getFullYear(), month.getMonth() + +d.step, 1); render(); },
   sync: () => syncNow(),
-  'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; render(); } },
+  'account-mode': d => { accountMode = d.mode; accountNote = ''; render(); },
+  'sign-out': () => { if (confirm('Sign out? Your data stays on this device.')) { cloud.signOut(); syncNote = ''; accountMode = 'signin'; accountNote = ''; render(); } },
   'use-suggestion': d => {
     const i = +d.i, ex = S.active.exercises[i];
     const step = nextStep(i, C.previousSets(S.workouts, ex.name, occurrence(S.active.exercises, i)));
@@ -812,17 +830,37 @@ document.addEventListener('submit', async e => {
     persist(); render();
     return;
   }
-  if (e.target.id !== 'signin') return;
+  const id = e.target.id;
+  if (!['signin', 'signup', 'password'].includes(id)) return;
   e.preventDefault();
-  const form = new FormData(e.target);
-  syncNote = 'Signing in…';
-  showSync();
+  const form = new FormData(e.target), button = e.target.querySelector('button');
+  if (button.disabled) return;
+  if (id === 'password' && form.get('password') !== form.get('again')) return say('The two passwords do not match.');
+  button.disabled = true;
+  say('One moment…');
   try {
-    await cloud.signIn(form.get('email').trim(), form.get('password'));
+    if (id === 'password') {
+      await cloud.changePassword(form.get('password'));
+      accountMode = 'signin';
+      accountNote = 'Password changed.';
+      return render();
+    }
+    const before = cloud.snapshot(), email = form.get('email').trim();
+    const session = id === 'signup'
+      ? await cloud.signUp(email, form.get('password'), form.get('invite').trim())
+      : await cloud.signIn(email, form.get('password'));
+    if (before.owner && before.owner !== session.user
+      && !confirm('This phone holds data from another account. Add it to this one?')) {
+      cloud.restore(before);
+      button.disabled = false;
+      return say('Signed out. Nothing was copied.');
+    }
   } catch (err) {
-    syncNote = `Could not sign in: ${err.message}`;
-    return showSync();
+    button.disabled = false;
+    return say(err.message);
   }
+  accountMode = 'signin';
+  accountNote = '';
   syncNote = '';
   render();
   await syncNow();

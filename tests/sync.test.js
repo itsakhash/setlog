@@ -138,3 +138,36 @@ test('a deleted preset that is restored stays restored', () => {
   const p = plan(toItems(state([w('1')], [run])), [tombstone, row(w('1'))], base(w('1')));
   assert.deepEqual(p.push.map(x => [x.id, x.deleted]), [['p-run', false]]);
 });
+
+test('creating an account sends the invite code and signs in', async () => {
+  let sent;
+  const a = device(async (url, o) => {
+    sent = { url, body: JSON.parse(o.body) };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ access_token: 't', refresh_token: 'r', expires_in: 3600, user: { id: 'u2', email: 'f@b.c' } }) };
+  });
+  await a.signUp('f@b.c', 'longpassword', 'lift-club-1');
+  assert.match(sent.url, /\/auth\/v1\/signup$/);
+  assert.equal(sent.body.data.invite_code, 'lift-club-1');
+  assert.equal(a.session().email, 'f@b.c');
+});
+
+test('a refused invite leaves you signed out', async () => {
+  const a = device(async () => ({ ok: false, status: 403, text: async () => '{"msg":"That invite code is not valid."}' }));
+  await assert.rejects(a.signUp('f@b.c', 'longpassword', 'nope'), /invite code/);
+  assert.equal(a.session(), null);
+});
+
+test('change password and switching accounts back', async () => {
+  const calls = [];
+  const a = device(async (url, o) => {
+    calls.push([o.method, url.split('/auth/v1/')[1]]);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ access_token: 't', refresh_token: 'r', expires_in: 3600, user: { id: 'u1', email: 'a@b.c' } }) };
+  });
+  await a.signIn('a@b.c', 'pw');
+  await a.changePassword('newpassword');
+  assert.deepEqual(calls.at(-1), ['PUT', 'user']);
+  const before = a.snapshot();
+  a.restore(before);
+  assert.equal(a.session(), null);
+  assert.equal(a.snapshot().owner, 'u1');
+});

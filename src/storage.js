@@ -1,7 +1,7 @@
-import { MY_ROUTINES, PRESETS } from './presets.js';
+import { PRESETS } from './presets.js';
 
 const KEY = 'setlog.v1';
-export const fresh = () => ({ workouts: [], routines: structuredClone([...MY_ROUTINES, ...PRESETS]), types: {}, muscles: {}, bars: {}, bodyweight: [], custom: [], active: null });
+export const fresh = () => ({ workouts: [], routines: structuredClone(PRESETS), types: {}, muscles: {}, bars: {}, bodyweight: [], custom: [], active: null });
 
 /** Throws if the data is not a Setlog backup. */
 export function validate(data) {

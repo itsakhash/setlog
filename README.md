@@ -55,6 +55,20 @@ If two devices change the same item before syncing, the one that syncs last wins
 Signing out, erasing or restoring a backup never deletes anything from your account.
 A free Supabase project pauses after a week of low use. Resume it in the dashboard; the app keeps working meanwhile.
 
+## Let friends join (optional)
+Do these in order, so that sign-up is never open without the invite check.
+1. **SQL Editor:** run `supabase/invites.sql`.
+2. Still in the SQL Editor, pick a code of 8 or more characters: `insert into public.invite_codes values ('your-code-here');`
+3. **Authentication > Hooks > Add hook > Before User Created:** choose Postgres and `public.check_invite`.
+4. **Authentication > Sign In / Providers:** turn **Confirm email** off, then turn **Allow new users to sign up** on.
+5. Test with a made-up code first. It must be refused. If it is not, turn sign-ups off again.
+6. Send friends the app link and the code. They add it to their home screen, then Profile > Create account.
+
+To stop new sign-ups, run `delete from public.invite_codes;`. Existing accounts keep working.
+Each account sees only its own data in the app. As the project owner, you can see everything in the dashboard, so tell your friends.
+There is no "forgot password". Reset one by deleting that user in the dashboard, which also deletes their cloud data. Their phone keeps its copy.
+New users start with the preset templates only.
+
 ## Run on your computer
     npm start        # then open http://localhost:8000
 
@@ -92,6 +106,7 @@ If you copy files by hand, create a `tests` folder next to `src` and put all sev
 | `src/config.js` | Your Supabase URL and publishable key |
 | `supabase/setup.sql` | Creates the database table and its privacy rules |
 | `supabase/update-1.sql` | One-time change for body weight sync |
+| `supabase/invites.sql` | Invite codes for new accounts |
 | `styles.css` | Colors and layout |
 | `fonts/` | The Bricolage Grotesque font and its license |
 | `sw.js` | Offline support |

@@ -185,6 +185,18 @@ export function createClient({ url, key, store = globalThis.localStorage, fetch 
     async signIn(email, password) {
       return keep(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }));
     },
+    /** The invite code is checked by the database (supabase/invites.sql), not here. */
+    async signUp(email, password, invite) {
+      const auth = await call('/auth/v1/signup', { method: 'POST', body: { email, password, data: { invite_code: invite } } });
+      if (!auth.access_token) throw new Error('Account created. Confirm it from your email, then sign in.');
+      return keep(auth);
+    },
+    async changePassword(password) {
+      await call('/auth/v1/user', { method: 'PUT', token: await token(), body: { password } });
+    },
+    /** Whose data this device last synced, so that switching accounts can be undone. */
+    snapshot: () => read(),
+    restore: meta => write({ ...meta, session: null }),
     signOut() { write({ ...read(), session: null }); },
     /** Forget what was synced, so that restoring or erasing never deletes cloud data. */
     forget() { write({ ...read(), base: {} }); },
